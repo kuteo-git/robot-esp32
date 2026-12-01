@@ -1,12 +1,15 @@
 {
   "id": "r1_dlna_reload_on_unavailable",
   "alias": "R1 DLNA reload khi media_player.r1 unavailable",
-  "description": "Renderer DLNA cua R1 khong phan hoi (HA bao unavailable) keo dai 3 phut -> reload config entry dlna_dmr de HA ket noi lai. Chi chua phia HA (connection stall); neu renderer chet that tren thiet bi thi r1_watchdog restart qua ADB (:1438 probe). entry_id la cua Phicomm_R1_2E2B tren HA kuteo.",
+  "description": "Renderer DLNA cua R1 khong phan hoi (HA bao unavailable) keo dai 3 phut -> bao notification cho iPhone roi reload config entry dlna_dmr de HA ket noi lai. Chi chua phia HA (connection stall); neu renderer chet that tren thiet bi thi r1_watchdog restart qua ADB (:1438 probe). entry_id la cua Phicomm_R1_2E2B tren HA kuteo.",
   "mode": "single",
   "trigger": [
     {"platform": "state", "entity_id": "media_player.r1", "to": "unavailable", "for": {"minutes": 3}}
   ],
   "action": [
+    {"service": "notify.mobile_app_nguyen_lucs_iphone",
+     "data": {"title": "🔇 Loa R1 cast chết",
+              "message": "media_player.r1 unavailable >3 phút ({{ now().strftime('%H:%M %d/%m') }}). HA đang reload lại dlna_dmr."}},
     {"service": "homeassistant.reload_config_entry", "data": {"entry_id": "01KW0HKSPVJEKJ3ZZ8Z4EGSKKB"}}
   ]
 }
