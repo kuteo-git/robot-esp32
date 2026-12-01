@@ -100,6 +100,19 @@ def test_dlna_recovery_never_force_stops_the_persistent_package():
     assert "restart_dlna_child" in code and "kill " in code
 
 
+def test_due_for_reboot_fires_once_in_the_hour():
+    # In the reboot hour, not yet done today -> due.
+    assert wd.due_for_reboot(4, "2026-12-02", 4, "") is True
+    assert wd.due_for_reboot(4, "2026-12-02", 4, "2026-12-01") is True
+    # Already rebooted today -> not again, even still in the hour.
+    assert wd.due_for_reboot(4, "2026-12-02", 4, "2026-12-02") is False
+    # Wrong hour -> not due.
+    assert wd.due_for_reboot(3, "2026-12-02", 4, "") is False
+    assert wd.due_for_reboot(5, "2026-12-02", 4, "") is False
+    # Disabled.
+    assert wd.due_for_reboot(4, "2026-12-02", -1, "") is False
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-v"]))

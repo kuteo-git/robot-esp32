@@ -27,6 +27,8 @@ Recovery is the lightest touch that actually works, learned by measuring the dev
     activity, so this is safe and ~4s), with an ADB fallback when :8080 is unreachable.
   - Last resort, only when the whole player process is gone: `adb reboot` (the adbd path works where
     `svc power reboot` is SELinux-blocked). Boot re-runs the player's BOOT_COMPLETED receiver.
+  - Scheduled: a nightly `adb reboot` (R1_REBOOT_HOUR, default 04:00 local) keeps this cheap speaker
+    from degrading over long uptimes. It retries across check cycles when adb-over-TCP is flaky.
 
 MULTIPLE SPEAKERS: each IP is watched independently. Configure via env R1_IPS="ip1,ip2,..." (or a
 single R1_IP). Required — there is no default.
@@ -67,6 +69,12 @@ DLNA_COOLDOWN_SEC = int(os.environ.get("R1_DLNA_COOLDOWN_SEC", "120"))
 # The renderer's stable identity across its moving ports. Empty matches any MediaRenderer at the IP.
 R1_UDN = os.environ.get("R1_UDN", "uuid:98bb993f2e2b")
 SSDP_ST = "urn:schemas-upnp-org:device:MediaRenderer:1"
+
+# Scheduled nightly reboot. This cheap speaker goes flaky over long uptimes; a fresh boot each night
+# (at a quiet hour) keeps it from ever reaching the fully-dead state. Hour is local; -1 disables it.
+# If a reboot attempt fails (adb-over-TCP drops), it retries on later check cycles up to the cap.
+REBOOT_HOUR = int(os.environ.get("R1_REBOOT_HOUR", "4"))
+REBOOT_MAX_TRIES = int(os.environ.get("R1_REBOOT_MAX_TRIES", "5"))
 
 
 log = make_logger("r1-watchdog")
@@ -218,14 +226,25 @@ def restart_dlna_child(ip):
     return True
 
 
-def reboot_device(ip):
-    """Last resort: reboot over ADB (adbd path; `svc power reboot` is SELinux-blocked). Boot re-runs the
-    player's BOOT_COMPLETED receiver and brings the persistent renderer back."""
-    if not heal_adb(ip):
-        log(f"[{ip}] ADB offline and :8080 unreachable -> cannot reboot")
-        return False
-    r = _adb(ip, "reboot")
-    return r is not None and r.returncode == 0
+def reboot_device(ip, tries=3):
+    """Reboot over ADB (adbd path; `svc power reboot` is SELinux-blocked). Boot re-runs the player's
+    BOOT_COMPLETED receiver. adb-over-TCP is flaky, so heal adbd (over :8080) and retry a few times."""
+    for i in range(tries):
+        if not heal_adb(ip):
+            log(f"[{ip}] ADB offline, can't reboot (try {i + 1}/{tries})")
+            time.sleep(3)
+            continue
+        r = _adb(ip, "reboot")
+        if r is not None and r.returncode == 0:
+            return True
+        time.sleep(3)
+    return False
+
+
+def due_for_reboot(now_hour, now_day, reboot_hour, last_day):
+    """True when a scheduled nightly reboot is due: the clock is in the reboot hour and we have not
+    already rebooted (or given up) today. reboot_hour < 0 disables the schedule."""
+    return reboot_hour >= 0 and now_hour == reboot_hour and last_day != now_day
 
 
 def app_alive(ip):
@@ -270,7 +289,8 @@ def main():
     log(f"starting — speakers={R1_IPS}, check={CHECK_SEC}s, cooldown={COOLDOWN_SEC}s, threshold={FAIL_THRESHOLD}")
     now0 = time.time()
     # per-speaker state; initial grace = cooldown (avoid acting during boot/recovery)
-    state = {ip: {"fails": 0, "last_recover": now0, "dlna_fails": 0, "dlna_recover": 0.0} for ip in R1_IPS}
+    state = {ip: {"fails": 0, "last_recover": now0, "dlna_fails": 0, "dlna_recover": 0.0,
+                  "reboot_day": "", "reboot_tries": 0} for ip in R1_IPS}
     log(f"initial grace {COOLDOWN_SEC}s before watching")
     while True:
         time.sleep(CHECK_SEC)
@@ -284,6 +304,22 @@ def main():
                     log(f"[{ip}] no ping (power/wifi down?) — can't recover, waiting")
                 st["fails"] = 0
                 continue
+
+            # Scheduled nightly reboot (keeps the speaker fresh). Retries across cycles if adb is flaky.
+            today = time.strftime("%Y-%m-%d")
+            if due_for_reboot(time.localtime().tm_hour, today, REBOOT_HOUR, st["reboot_day"]):
+                st["reboot_tries"] += 1
+                log(f"[{ip}] nightly reboot (try {st['reboot_tries']}/{REBOOT_MAX_TRIES})")
+                if reboot_device(ip):
+                    log(f"[{ip}] nightly reboot sent")
+                    st["reboot_day"] = today
+                    st["reboot_tries"] = 0
+                    st["last_recover"] = st["dlna_recover"] = time.time()  # let it boot before watching
+                elif st["reboot_tries"] >= REBOOT_MAX_TRIES:
+                    log(f"[{ip}] nightly reboot FAILED after {REBOOT_MAX_TRIES} tries — giving up today")
+                    st["reboot_day"] = today
+                    st["reboot_tries"] = 0
+                continue  # don't also run recovery in a reboot cycle
 
             # --- Phicomm DLNA renderer watch. Health is SSDP discoverability, not a fixed port. HA
             # rediscovers the renderer's (moving) port by SSDP itself, so we only keep the device alive.
