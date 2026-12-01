@@ -1,0 +1,14 @@
+{
+  "id": "r1_unavailable_notify",
+  "alias": "R1 cast chết - báo iPhone",
+  "description": "Báo iPhone khi media_player.r1 unavailable liên tục >=5 phút (chết thật, không phải blip nháy). Loa R1 RAM yếu (~490MB, free ~13MB) nên thỉnh thoảng drop vài giây; ngưỡng 5 phút để khỏi spam. Reload chạy ở automation r1_dlna_reload_on_unavailable.",
+  "mode": "single",
+  "trigger": [
+    {"platform": "state", "entity_id": "media_player.r1", "to": "unavailable", "for": {"minutes": 5}}
+  ],
+  "action": [
+    {"service": "notify.mobile_app_nguyen_lucs_iphone",
+     "data": {"title": "🔇 Loa R1 cast chết",
+              "message": "media_player.r1 unavailable >5 phút ({{ now().strftime('%H:%M %d/%m') }}). Reload mỗi 3' không kéo lại được - loa có thể đang đuối RAM, cân nhắc reboot."}}
+  ]
+}
