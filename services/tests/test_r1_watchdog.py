@@ -1,12 +1,15 @@
-"""r1_watchdog liveness is decided by whether the port answers, not by whether a process shows in
-`ps`. That distinction is the whole fix: the Phicomm renderer sat wedged (process alive, UPnP port
-dead) for ~15h while HA's media_player.r1 read 'unavailable', and the old `ps` probe called it
-healthy the entire time.
+"""r1_watchdog's renderer health follows SSDP discoverability, not a fixed port, and recovery never
+force-stops the persistent DLNA package.
+
+Both are the whole fix. The Phicomm renderer binds a DYNAMIC port, so the old fixed-:1438 probe read
+"down" forever and the watchdog 'recovered' a healthy renderer by force-stopping it -- which, for a
+persistent system app the shell cannot restart, killed the speaker until a reboot.
 
 Run: services/.venv-xiaozhi/bin/python -m pytest services/tests/test_r1_watchdog.py
 """
 import http.server
 import os
+import re
 import socket
 import sys
 import threading
@@ -53,17 +56,6 @@ def test_app_alive_follows_port_not_process(monkeypatch):
         srv.shutdown()
 
 
-def test_renderer_down_follows_port_not_process(monkeypatch):
-    srv, port = _serve()
-    try:
-        monkeypatch.setattr(wd, "DLNA_HTTP_PORT", port)
-        assert wd.renderer_down("127.0.0.1") is False
-        monkeypatch.setattr(wd, "DLNA_HTTP_PORT", _closed_port())
-        assert wd.renderer_down("127.0.0.1") is True
-    finally:
-        srv.shutdown()
-
-
 def test_http_ok_treats_any_answer_as_alive():
     # A server that answers 404 is still up; liveness is "the socket replied", not "replied 2xx".
     srv, port = _serve(status=404)
@@ -72,6 +64,40 @@ def test_http_ok_treats_any_answer_as_alive():
     finally:
         srv.shutdown()
     assert wd._http_ok(f"http://127.0.0.1:{_closed_port()}/") is False
+
+
+def test_renderer_ok_needs_ssdp_then_http(monkeypatch):
+    # Healthy: SSDP yields a location that answers HTTP.
+    srv, port = _serve()
+    try:
+        monkeypatch.setattr(wd, "ssdp_locate", lambda ip, udn=wd.R1_UDN: f"http://127.0.0.1:{port}/")
+        assert wd.renderer_ok("127.0.0.1") is True
+    finally:
+        srv.shutdown()
+    # Discoverable but not serving (port moved out from under the advertised location) -> not ok.
+    dead = _closed_port()
+    monkeypatch.setattr(wd, "ssdp_locate", lambda ip, udn=wd.R1_UDN: f"http://127.0.0.1:{dead}/")
+    assert wd.renderer_ok("127.0.0.1") is False
+    # Not discoverable at all (SSDP silent) -> not ok, and no fixed port is assumed.
+    monkeypatch.setattr(wd, "ssdp_locate", lambda ip, udn=wd.R1_UDN: None)
+    assert wd.renderer_ok("127.0.0.1") is False
+
+
+def test_dlna_recovery_never_force_stops_the_persistent_package():
+    # Force-stopping com.phicomm.speaker.player is the bug that killed the speaker: the shell cannot
+    # restart a persistent system app afterwards. The renderer is recovered by killing only its child.
+    src = open(os.path.join(os.path.dirname(__file__), "..", "r1_watchdog.py")).read()
+    # Strip comments/docstrings so only executable code is scanned.
+    code = re.sub(r"#.*", "", src)
+    code = re.sub(r'"""(?:.|\n)*?"""', "", code)
+    # Every actual `am force-stop` command must target the dourok app (APP_PACKAGE); none may name the
+    # DLNA package or its process, by variable or by literal name.
+    targets = re.findall(r"force-stop[\"'\s,]+([A-Za-z_][\w.]*)", code)
+    assert targets, "expected at least the dourok app force-stop"
+    for target in targets:
+        assert target == "APP_PACKAGE", f"force-stop must target the dourok app, not {target!r}"
+    # The DLNA recovery path kills the child process, not the package.
+    assert "restart_dlna_child" in code and "kill " in code
 
 
 if __name__ == "__main__":
