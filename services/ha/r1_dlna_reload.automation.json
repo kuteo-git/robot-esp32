@@ -1,29 +1,15 @@
 {
   "id": "r1_dlna_reload_on_unavailable",
   "alias": "R1 DLNA reload khi media_player.r1 unavailable",
-  "description": "Renderer DLNA cua R1 khong phan hoi (HA bao unavailable) keo dai 3 phut -> bao iPhone, reload config entry dlna_dmr, cho toi 30s roi bao ket qua (hoi / van chet). Chi chua phia HA (connection stall); neu renderer chet that thi r1_watchdog restart qua ADB (:1438 probe). entry_id la cua Phicomm_R1_2E2B tren HA kuteo.",
+  "description": "Mỗi 3 phút: nếu media_player.r1 unavailable/unknown thì reload config entry dlna_dmr. Renderer Platinum của R1 đổi cổng động và thỉnh thoảng tắt tiếng (loa RAM yếu); reload giúp HA bám lại. entry_id của Phicomm_R1_2E2B trên HA kuteo.",
   "mode": "single",
   "trigger": [
-    {"platform": "state", "entity_id": "media_player.r1", "to": "unavailable", "for": {"minutes": 3}}
+    {"platform": "time_pattern", "minutes": "/3"}
+  ],
+  "condition": [
+    {"condition": "template", "value_template": "{{ states('media_player.r1') in ['unavailable','unknown'] }}"}
   ],
   "action": [
-    {"service": "notify.mobile_app_nguyen_lucs_iphone",
-     "data": {"title": "🔇 Loa R1 cast chết",
-              "message": "media_player.r1 unavailable >3 phút ({{ now().strftime('%H:%M %d/%m') }}). HA đang reload lại dlna_dmr."}},
-    {"service": "homeassistant.reload_config_entry", "data": {"entry_id": "01KW0HKSPVJEKJ3ZZ8Z4EGSKKB"}},
-    {"wait_template": "{{ states('media_player.r1') not in ['unavailable','unknown'] }}", "timeout": "00:00:30", "continue_on_timeout": true},
-    {"choose": [
-      {"conditions": "{{ states('media_player.r1') not in ['unavailable','unknown'] }}",
-       "sequence": [
-         {"service": "notify.mobile_app_nguyen_lucs_iphone",
-          "data": {"title": "✅ Loa R1 cast đã hồi",
-                   "message": "HA reload lại được, media_player.r1 giờ {{ states('media_player.r1') }}."}}
-       ]}
-    ],
-    "default": [
-      {"service": "notify.mobile_app_nguyen_lucs_iphone",
-       "data": {"title": "⚠️ R1 cast vẫn chết sau reload",
-                "message": "Reload không ăn, media_player.r1 vẫn {{ states('media_player.r1') }}. Chờ r1_watchdog restart renderer qua ADB."}}
-    ]}
+    {"service": "homeassistant.reload_config_entry", "data": {"entry_id": "01KW0HKSPVJEKJ3ZZ8Z4EGSKKB"}}
   ]
 }

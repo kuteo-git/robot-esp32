@@ -5,10 +5,13 @@ Two things can die, independently:
   - The self-built Android app (info.dourok.voicebot.dev), which serves its control UI on :8088.
   - The Phicomm DLNA player (com.phicomm.speaker.player): a PERSISTENT system app whose Platinum UPnP
     MediaRenderer is what HA's media_player.r1 plays to. That renderer binds a DYNAMIC port (observed
-    1438 / 1946 / 1066 / 1126 / 1598 across restarts), advertised over SSDP. HA rediscovers the port
-    only on its slow periodic SSDP scan, so after a move media_player.r1 can sit 'unavailable' for
-    minutes; when the renderer is healthy but HA is down, the watchdog pushes the live URL to HA (a
-    pyscript service) for ~5s recovery.
+    1438 / 1946 / 1066 / 1126 / 1598 across restarts), advertised over SSDP.
+
+This watchdog ONLY keeps the device healthy; it never touches HA. The device's port is stable while
+the renderer runs (it only changes when the process restarts, which in normal operation is rare), so
+leaving a healthy renderer alone keeps HA connected. HA's dlna_dmr tracks the port via its own SSDP;
+pushing/reloading the HA entry from here was tried and removed -- on this renderer it did not reliably
+reconnect and its repeated reloads made media_player.r1 flap idle<->unavailable.
 
 Renderer health is "it answers an SSDP M-SEARCH for its UDN AND its description URL answers HTTP",
 never a fixed-port probe. A hardcoded :1438 probe was the original bug: the port moves every restart,
@@ -64,20 +67,6 @@ DLNA_COOLDOWN_SEC = int(os.environ.get("R1_DLNA_COOLDOWN_SEC", "120"))
 # The renderer's stable identity across its moving ports. Empty matches any MediaRenderer at the IP.
 R1_UDN = os.environ.get("R1_UDN", "uuid:98bb993f2e2b")
 SSDP_ST = "urn:schemas-upnp-org:device:MediaRenderer:1"
-
-# --- HA recovery. dlna_dmr rediscovers the renderer's moving port only on its slow periodic SSDP
-# scan. When the renderer is healthy but HA shows 'unavailable', push the live URL via the pyscript
-# service r1_fix_dlna_url (entry url + reload) for ~5s recovery. All HA vars optional: with none set,
-# the watchdog still keeps the device healthy and leaves HA to its own (slower) SSDP rediscovery.
-HA_URL = os.environ.get("HA_URL", "").rstrip("/")
-HA_TOKEN = os.environ.get("HA_TOKEN", "")
-HA_ENTITY = os.environ.get("R1_HA_ENTITY", "media_player.r1")
-HA_ENTRY_ID = os.environ.get("R1_HA_ENTRY_ID", "")
-HA_PUSH_COOLDOWN = int(os.environ.get("R1_HA_PUSH_COOLDOWN", "120"))
-# A single push recovers HA from a clean state in ~5s. Cap consecutive pushes so that if dlna_dmr is
-# wedged (rare, from heavy port-churn, needs an HA restart) the watchdog does not reload it forever --
-# it backs off and leaves HA's own SSDP scan and the reload-on-unavailable automation to take over.
-HA_PUSH_MAX = int(os.environ.get("R1_HA_PUSH_MAX", "3"))
 
 
 log = make_logger("r1-watchdog")
@@ -146,38 +135,6 @@ def renderer_ok(ip, udn=R1_UDN):
     one, and a fixed-port probe is wrong the moment the port moves."""
     url = ssdp_locate(ip, udn)
     return bool(url) and _http_ok(url)
-
-
-def _ha_req(path, data=None):
-    """One HA REST call (GET, or POST when data is given). Returns the body text, or None. The token
-    travels only in the header and is never logged; HA_URL is a plain LAN address, not a secret."""
-    if not (HA_URL and HA_TOKEN):
-        return None
-    req = urllib.request.Request(
-        f"{HA_URL}{path}",
-        data=json.dumps(data).encode() if data is not None else None,
-        headers={"Authorization": f"Bearer {HA_TOKEN}", "Content-Type": "application/json"},
-        method="POST" if data is not None else "GET")
-    try:
-        with urllib.request.urlopen(req, timeout=6) as r:
-            return r.read().decode()
-    except Exception as e:
-        log(f"HA request {path} failed: {e}")
-        return None
-
-
-def ha_state(entity):
-    """media_player state from HA, or None when HA is unreachable/unconfigured."""
-    body = _ha_req(f"/api/states/{entity}")
-    try:
-        return json.loads(body).get("state") if body else None
-    except Exception:
-        return None
-
-
-def ha_push_dlna_url(entry_id, url):
-    """Point the dlna_dmr entry at the live description URL and reload it (pyscript r1_fix_dlna_url)."""
-    _ha_req("/api/services/pyscript/r1_fix_dlna_url", {"entry_id": entry_id, "url": url})
 
 
 def adb_online(ip):
@@ -313,8 +270,7 @@ def main():
     log(f"starting — speakers={R1_IPS}, check={CHECK_SEC}s, cooldown={COOLDOWN_SEC}s, threshold={FAIL_THRESHOLD}")
     now0 = time.time()
     # per-speaker state; initial grace = cooldown (avoid acting during boot/recovery)
-    state = {ip: {"fails": 0, "last_recover": now0, "dlna_fails": 0, "dlna_recover": 0.0,
-                  "ha_push": 0.0, "ha_pushes": 0} for ip in R1_IPS}
+    state = {ip: {"fails": 0, "last_recover": now0, "dlna_fails": 0, "dlna_recover": 0.0} for ip in R1_IPS}
     log(f"initial grace {COOLDOWN_SEC}s before watching")
     while True:
         time.sleep(CHECK_SEC)
@@ -332,22 +288,10 @@ def main():
             # --- Phicomm DLNA renderer watch. Health is SSDP discoverability, not a fixed port. HA
             # rediscovers the renderer's (moving) port by SSDP itself, so we only keep the device alive.
             if time.time() - st["dlna_recover"] >= DLNA_COOLDOWN_SEC:
-                url = ssdp_locate(ip, R1_UDN)
-                if url and _http_ok(url):
+                if renderer_ok(ip):
                     if st["dlna_fails"]:
                         log(f"[{ip}] DLNA renderer back — resetting counter")
                         st["dlna_fails"] = 0
-                    # Device is healthy. HA only rediscovers the moving port on its slow SSDP scan, so
-                    # if HA is still down, point it at the live URL now (idempotent, rate-limited, capped).
-                    if HA_ENTRY_ID and time.time() - st["ha_push"] >= HA_PUSH_COOLDOWN:
-                        if ha_state(HA_ENTITY) in (None, "unavailable", "unknown"):
-                            if st["ha_pushes"] < HA_PUSH_MAX:
-                                log(f"[{ip}] renderer healthy at {url} but {HA_ENTITY} down — pushing url to HA")
-                                ha_push_dlna_url(HA_ENTRY_ID, url)
-                                st["ha_pushes"] += 1
-                            st["ha_push"] = time.time()
-                        else:
-                            st["ha_pushes"] = 0
                 else:
                     st["dlna_fails"] += 1
                     log(f"[{ip}] DLNA renderer not answering SSDP — {st['dlna_fails']}/{FAIL_THRESHOLD}")
