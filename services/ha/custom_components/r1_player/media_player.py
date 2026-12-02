@@ -19,6 +19,7 @@ from datetime import timedelta
 import json
 import logging
 import os
+import time
 import urllib.parse
 import urllib.request
 
@@ -110,17 +111,29 @@ class R1Device:
             return r.read().decode()
 
     def push_file(self, path, title):
-        """PUSH the clip to the R1 (POST body = the audio). The R1's outbound link to HA stalls, so we
-        read the file here (HA-local, instant) and send it on the reliable inbound path to :8088."""
-        with open(path, "rb") as fh:
-            data = fh.read()
+        """PUSH the clip to the R1 (POST body = the audio), read here (HA-local) and sent on the
+        reliable inbound path to :8088. Retries: the TTS file is (re)generated just before this call,
+        so a first read can catch it mid-write and the R1 answers {"ok":false,"short body"} (HTTP 200,
+        no exception) -- re-read and resend until it reports ok."""
         url = "http://%s:%d/api/mp3/push?title=%s" % (
             self.host, APP_PORT, urllib.parse.quote(title or "R1", safe=""))
-        req = urllib.request.Request(
-            url, data=data, method="POST",
-            headers={"Content-Type": "application/octet-stream", "Connection": "close"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return r.read().decode()
+        last = ""
+        for attempt in range(3):
+            with open(path, "rb") as fh:
+                data = fh.read()
+            req = urllib.request.Request(
+                url, data=data, method="POST",
+                headers={"Content-Type": "application/octet-stream", "Connection": "close"})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    body = r.read().decode()
+                if '"ok":true' in body:
+                    return body
+                last = body
+            except Exception as e:
+                last = str(e)
+            time.sleep(0.4)
+        raise RuntimeError("push_file failed after retries: %s" % last)
 
     def _cmd(self, path):
         try:
@@ -167,12 +180,13 @@ class R1Player(MediaPlayerEntity):
             return
         self._attr_available = True
         self._attr_state = _STATE.get(s.get("state"), MediaPlayerState.IDLE)
+        # Always numbers (0 when unknown), never None: pytube's own media-player monitor throws on a
+        # None duration/position, spamming the log and tripping its queue logic.
         dur = s.get("duration_s") or 0
         pos = s.get("position_s") or 0
-        self._attr_media_duration = dur or None
-        self._attr_media_position = pos if dur else None
-        if dur:
-            self._attr_media_position_updated_at = dt_util.utcnow()
+        self._attr_media_duration = dur
+        self._attr_media_position = pos
+        self._attr_media_position_updated_at = dt_util.utcnow()
         self._attr_media_title = s.get("title") or None
         vol = s.get("volume")
         self._attr_volume_level = vol / 100.0 if isinstance(vol, (int, float)) else None
@@ -205,13 +219,18 @@ class R1Player(MediaPlayerEntity):
                 base = get_url(self.hass, prefer_external=False, allow_external=False)
             url = base.rstrip("/") + url
 
-        # Primary: relay through the Mac, which has a healthy link to the R1 (this HA host does not --
-        # its push resets mid-transfer). The Mac fetches the URL and pushes the bytes to the speaker.
-        try:
-            await self.hass.async_add_executor_job(self._dev.relay_play, url, str(title))
-            return
-        except Exception as e:
-            _LOGGER.warning("R1 relay_play failed (%s), falling back to direct fetch", e)
+        # DIRECT R1<->HA solution (no Mac relay). The Pi's ARP flux is fixed (its Wi-Fi is off), so HA
+        # can push straight to the speaker: read the file here and POST it to the R1's inbound endpoint,
+        # which plays a local file (robust). /local/<rel> lives at <config>/www/<rel>; strip any ?v=.
+        # To revert to the Mac relay, swap push_file for relay_play (or restore media_player.py.relay-backup).
+        path = media_id.split("?", 1)[0]
+        local = self.hass.config.path("www", path[len("/local/"):]) if path.startswith("/local/") else None
+        if local and os.path.isfile(local):
+            try:
+                await self.hass.async_add_executor_job(self._dev.push_file, local, str(title))
+                return
+            except Exception as e:
+                _LOGGER.warning("R1 push_file failed (%s), falling back to URL fetch", e)
 
-        # Fallback: tell the R1 to fetch the URL itself (works only while the HA<->R1 link holds).
+        # Fallback: the R1 fetches the URL itself.
         await self.hass.async_add_executor_job(self._dev.play, url, str(title))
