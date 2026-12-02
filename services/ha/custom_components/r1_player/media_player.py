@@ -32,6 +32,8 @@ from homeassistant.components.media_player import (
     PLATFORM_SCHEMA,
 )
 from homeassistant.const import CONF_HOST, CONF_NAME
+from homeassistant.helpers.network import get_url
+from homeassistant.util import dt as dt_util
 import homeassistant.helpers.config_validation as cv
 
 _LOGGER = logging.getLogger(__name__)
@@ -69,13 +71,29 @@ def _tag(xml_text, tag):
     return m.group(1) if m else None
 
 
+def _unescape(s):
+    return (s or "").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&amp;", "&")
+
+
 def _didl_title(meta):
     if not meta:
         return None
-    # TrackMetaData is DIDL-Lite (often HTML-escaped inside the SOAP body).
-    meta = meta.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", '"')
-    t = _tag(meta, "dc:title") or _tag(meta, "title")
+    t = _tag(_unescape(meta), "dc:title") or _tag(_unescape(meta), "title")
     return t.strip() if t else None
+
+
+def _hms_to_secs(s):
+    """'H:MM:SS' / 'HH:MM:SS' -> int seconds, or None (NOT_IMPLEMENTED / junk / zero)."""
+    if not s or ":" not in s:
+        return None
+    try:
+        parts = [int(p) for p in s.strip().split(":")]
+    except ValueError:
+        return None
+    secs = 0
+    for p in parts:
+        secs = secs * 60 + p
+    return secs if secs > 0 else None
 
 
 class R1Device:
@@ -171,12 +189,19 @@ class R1Device:
                 return None
         return None
 
+    def set_uri_and_play(self, url, didl):
+        self.call("AV", "SetAVTransportURI",
+                  "<InstanceID>0</InstanceID><CurrentURI>%s</CurrentURI>"
+                  "<CurrentURIMetaData>%s</CurrentURIMetaData>" % (escape(url), escape(didl)))
+        self.call("AV", "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+
     def poll(self):
         """Returns a state dict, or None when the renderer can't be reached."""
         info = self.call("AV", "GetTransportInfo", "<InstanceID>0</InstanceID>")
         if info is None:
             return None
-        out = {"transport": _tag(info, "CurrentTransportState"), "volume": None, "title": None}
+        out = {"transport": _tag(info, "CurrentTransportState"),
+               "volume": None, "title": None, "duration": None, "position": None}
         rv = self.call("RC", "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>")
         v = _tag(rv, "CurrentVolume") if rv else None
         if v and v.isdigit():
@@ -184,6 +209,8 @@ class R1Device:
         pos = self.call("AV", "GetPositionInfo", "<InstanceID>0</InstanceID>")
         if pos:
             out["title"] = _didl_title(_tag(pos, "TrackMetaData"))
+            out["duration"] = _hms_to_secs(_tag(pos, "TrackDuration"))
+            out["position"] = _hms_to_secs(_tag(pos, "RelTime"))
         return out
 
 
@@ -195,6 +222,18 @@ _STATE = {
     "STOPPED": MediaPlayerState.IDLE,
     "NO_MEDIA_PRESENT": MediaPlayerState.IDLE,
 }
+
+_DIDL = (
+    '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+    'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+    'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+    '<item id="0" parentID="0" restricted="1">'
+    '<dc:title>%s</dc:title>'
+    '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
+    '%s'
+    '<res protocolInfo="http-get:*:%s:*">%s</res>'
+    '</item></DIDL-Lite>'
+)
 
 
 class R1Player(MediaPlayerEntity):
@@ -214,7 +253,12 @@ class R1Player(MediaPlayerEntity):
         self._attr_available = True
         self._attr_state = _STATE.get(info["transport"], MediaPlayerState.IDLE)
         self._attr_volume_level = info["volume"]
-        self._attr_media_title = info["title"]
+        if info["title"]:
+            self._attr_media_title = info["title"]
+        self._attr_media_duration = info["duration"]
+        self._attr_media_position = info["position"]
+        if info["position"] is not None:
+            self._attr_media_position_updated_at = dt_util.utcnow()
 
     async def async_media_play(self):
         await self.hass.async_add_executor_job(
@@ -235,9 +279,25 @@ class R1Player(MediaPlayerEntity):
             "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>%d</DesiredVolume>" % pct)
 
     async def async_play_media(self, media_type, media_id, **kwargs):
-        uri = escape(media_id)
-        await self.hass.async_add_executor_job(
-            self._dev.call, "AV", "SetAVTransportURI",
-            "<InstanceID>0</InstanceID><CurrentURI>%s</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>" % uri)
-        await self.hass.async_add_executor_job(
-            self._dev.call, "AV", "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+        # Resolve a server-relative URL (e.g. /local/tts/x.mp3) to HA's absolute URL -- the renderer
+        # needs a full URL. `announce`/`enqueue` are accepted but just play (the caller orchestrates
+        # pause/resume of other content).
+        url = media_id
+        if url.startswith("/"):
+            # Resolve against the INTERNAL url: the speaker is on the LAN and cannot reach an external
+            # (Nabu Casa / https) URL, which get_url would otherwise prefer for a media path.
+            base = self.hass.config.internal_url
+            if not base:
+                try:
+                    base = get_url(self.hass, prefer_external=False, allow_external=False)
+                except Exception:
+                    base = get_url(self.hass)
+            url = base.rstrip("/") + url
+        extra = kwargs.get("extra") or {}
+        title = extra.get("title") or "R1"
+        thumb = extra.get("thumb")
+        ct = media_type if "/" in str(media_type) else "audio/mpeg"
+        art = "<upnp:albumArtURI>%s</upnp:albumArtURI>" % escape(thumb) if thumb else ""
+        didl = _DIDL % (escape(str(title)), art, ct, escape(url))
+        self._attr_media_title = str(title)
+        await self.hass.async_add_executor_job(self._dev.set_uri_and_play, url, didl)
