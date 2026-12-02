@@ -1,0 +1,10 @@
+{
+  "domain": "r1_player",
+  "name": "R1 Direct UPnP Player",
+  "version": "1.0.0",
+  "documentation": "https://github.com/kuteo-git/robot-esp32",
+  "dependencies": [],
+  "codeowners": [],
+  "requirements": [],
+  "iot_class": "local_polling"
+}
