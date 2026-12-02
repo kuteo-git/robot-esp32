@@ -14,6 +14,7 @@ configuration.yaml:
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import socket
@@ -55,9 +56,12 @@ SUPPORT = (
     | MediaPlayerEntityFeature.PAUSE
     | MediaPlayerEntityFeature.STOP
     | MediaPlayerEntityFeature.PLAY_MEDIA
+    | MediaPlayerEntityFeature.VOLUME_SET
 )
-# Volume is intentionally absent: the R1's RenderingControl SetVolume returns UPnP 501 and GetVolume
-# returns empty, so the device does not expose volume over UPnP (it's managed by the speaker itself).
+# Volume does NOT work over UPnP here (RenderingControl SetVolume -> 501, GetVolume empty). It does
+# work through the self-built control app on a fixed port: GET /api/state -> {"volume": 0-100} and
+# POST /api/set?key=volume&value=<0-100>. That app's port, unlike the DLNA renderer's, is stable.
+APP_PORT = 8088
 
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
@@ -195,13 +199,31 @@ class R1Device:
                   "<CurrentURIMetaData>%s</CurrentURIMetaData>" % (escape(url), escape(didl)))
         self.call("AV", "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
 
+    def get_volume(self):
+        """Volume 0.0-1.0 from the control app (fixed :APP_PORT), or None."""
+        try:
+            with urllib.request.urlopen(
+                    "http://%s:%d/api/state" % (self.host, APP_PORT), timeout=4) as r:
+                v = json.loads(r.read().decode()).get("volume")
+            return v / 100.0 if isinstance(v, (int, float)) else None
+        except Exception:
+            return None
+
+    def set_volume(self, pct):
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                "http://%s:%d/api/set?key=volume&value=%d" % (self.host, APP_PORT, pct),
+                method="POST"), timeout=4).close()
+        except Exception as e:
+            _LOGGER.debug("R1 set_volume failed: %s", e)
+
     def poll(self):
         """Returns a state dict, or None when the renderer can't be reached."""
         info = self.call("AV", "GetTransportInfo", "<InstanceID>0</InstanceID>")
         if info is None:
             return None
         out = {"transport": _tag(info, "CurrentTransportState"),
-               "title": None, "duration": None, "position": None}
+               "title": None, "duration": None, "position": None, "volume": self.get_volume()}
         pos = self.call("AV", "GetPositionInfo", "<InstanceID>0</InstanceID>")
         if pos:
             out["title"] = _didl_title(_tag(pos, "TrackMetaData"))
@@ -248,6 +270,7 @@ class R1Player(MediaPlayerEntity):
             return
         self._attr_available = True
         self._attr_state = _STATE.get(info["transport"], MediaPlayerState.IDLE)
+        self._attr_volume_level = info["volume"]
         if info["title"]:
             self._attr_media_title = info["title"]
         self._attr_media_duration = info["duration"]
@@ -266,6 +289,10 @@ class R1Player(MediaPlayerEntity):
     async def async_media_stop(self):
         await self.hass.async_add_executor_job(
             self._dev.call, "AV", "Stop", "<InstanceID>0</InstanceID>")
+
+    async def async_set_volume_level(self, volume):
+        pct = max(0, min(100, int(round(volume * 100))))
+        await self.hass.async_add_executor_job(self._dev.set_volume, pct)
 
     async def async_play_media(self, media_type, media_id, **kwargs):
         # Resolve a server-relative URL (e.g. /local/tts/x.mp3) to HA's absolute URL -- the renderer
