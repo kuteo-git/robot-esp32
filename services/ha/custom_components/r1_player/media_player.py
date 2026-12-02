@@ -14,11 +14,13 @@ configuration.yaml:
 """
 from __future__ import annotations
 
+from datetime import timedelta
 import json
 import logging
 import re
 import socket
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import urljoin
 from xml.sax.saxutils import escape
@@ -42,6 +44,11 @@ _LOGGER = logging.getLogger(__name__)
 CONF_UDN = "udn"
 DEFAULT_NAME = "R1 Direct"
 RENDERER_ST = "urn:schemas-upnp-org:device:MediaRenderer:1"
+# The R1's Platinum UPnP server has a tiny connection pool; frequent polling floods it and then its
+# control actions (SetAVTransportURI/Play) start failing with 501. Poll sparingly and close every
+# connection immediately.
+SCAN_INTERVAL = timedelta(seconds=30)
+_CLOSE = {"Connection": "close"}
 
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
     {
@@ -145,7 +152,8 @@ class R1Device:
         if not loc:
             return False
         try:
-            desc = urllib.request.urlopen(loc, timeout=5).read()
+            desc = urllib.request.urlopen(
+                urllib.request.Request(loc, headers=_CLOSE), timeout=5).read()
             root = ET.fromstring(desc)
         except Exception:
             return False
@@ -174,8 +182,12 @@ class R1Device:
         req = urllib.request.Request(
             control, data=env.encode(), method="POST",
             headers={"Content-Type": 'text/xml; charset="utf-8"',
-                     "SOAPACTION": '"%s#%s"' % (service_type, action)})
-        return urllib.request.urlopen(req, timeout=5).read().decode(errors="ignore")
+                     "SOAPACTION": '"%s#%s"' % (service_type, action), **_CLOSE})
+        try:
+            return urllib.request.urlopen(req, timeout=5).read().decode(errors="ignore")
+        except urllib.error.HTTPError as e:
+            e.read()  # drain the fault body so the connection closes (Platinum pool is tiny)
+            raise
 
     def call(self, service, action, body_args=""):
         """SOAP call to AVTransport ('AV') or RenderingControl ('RC'); one re-discovery retry."""
@@ -222,13 +234,16 @@ class R1Device:
         info = self.call("AV", "GetTransportInfo", "<InstanceID>0</InstanceID>")
         if info is None:
             return None
-        out = {"transport": _tag(info, "CurrentTransportState"),
+        transport = _tag(info, "CurrentTransportState")
+        out = {"transport": transport,
                "title": None, "duration": None, "position": None, "volume": self.get_volume()}
-        pos = self.call("AV", "GetPositionInfo", "<InstanceID>0</InstanceID>")
-        if pos:
-            out["title"] = _didl_title(_tag(pos, "TrackMetaData"))
-            out["duration"] = _hms_to_secs(_tag(pos, "TrackDuration"))
-            out["position"] = _hms_to_secs(_tag(pos, "RelTime"))
+        # Only fetch position/metadata while playing, to keep the renderer's connection count low.
+        if transport in ("PLAYING", "PAUSED_PLAYBACK", "PAUSED", "TRANSITIONING"):
+            pos = self.call("AV", "GetPositionInfo", "<InstanceID>0</InstanceID>")
+            if pos:
+                out["title"] = _didl_title(_tag(pos, "TrackMetaData"))
+                out["duration"] = _hms_to_secs(_tag(pos, "TrackDuration"))
+                out["position"] = _hms_to_secs(_tag(pos, "RelTime"))
         return out
 
 
@@ -309,6 +324,7 @@ class R1Player(MediaPlayerEntity):
                 except Exception:
                     base = get_url(self.hass)
             url = base.rstrip("/") + url
+        _LOGGER.debug("R1 play_media resolved url=%s", url)
         extra = kwargs.get("extra") or {}
         title = extra.get("title") or "R1"
         thumb = extra.get("thumb")
