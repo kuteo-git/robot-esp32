@@ -54,10 +54,10 @@ SUPPORT = (
     MediaPlayerEntityFeature.PLAY
     | MediaPlayerEntityFeature.PAUSE
     | MediaPlayerEntityFeature.STOP
-    | MediaPlayerEntityFeature.VOLUME_SET
-    | MediaPlayerEntityFeature.VOLUME_STEP
     | MediaPlayerEntityFeature.PLAY_MEDIA
 )
+# Volume is intentionally absent: the R1's RenderingControl SetVolume returns UPnP 501 and GetVolume
+# returns empty, so the device does not expose volume over UPnP (it's managed by the speaker itself).
 
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
@@ -201,11 +201,7 @@ class R1Device:
         if info is None:
             return None
         out = {"transport": _tag(info, "CurrentTransportState"),
-               "volume": None, "title": None, "duration": None, "position": None}
-        rv = self.call("RC", "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>")
-        v = _tag(rv, "CurrentVolume") if rv else None
-        if v and v.isdigit():
-            out["volume"] = int(v) / 100.0
+               "title": None, "duration": None, "position": None}
         pos = self.call("AV", "GetPositionInfo", "<InstanceID>0</InstanceID>")
         if pos:
             out["title"] = _didl_title(_tag(pos, "TrackMetaData"))
@@ -252,7 +248,6 @@ class R1Player(MediaPlayerEntity):
             return
         self._attr_available = True
         self._attr_state = _STATE.get(info["transport"], MediaPlayerState.IDLE)
-        self._attr_volume_level = info["volume"]
         if info["title"]:
             self._attr_media_title = info["title"]
         self._attr_media_duration = info["duration"]
@@ -271,12 +266,6 @@ class R1Player(MediaPlayerEntity):
     async def async_media_stop(self):
         await self.hass.async_add_executor_job(
             self._dev.call, "AV", "Stop", "<InstanceID>0</InstanceID>")
-
-    async def async_set_volume_level(self, volume):
-        pct = max(0, min(100, int(round(volume * 100))))
-        await self.hass.async_add_executor_job(
-            self._dev.call, "RC", "SetVolume",
-            "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>%d</DesiredVolume>" % pct)
 
     async def async_play_media(self, media_type, media_id, **kwargs):
         # Resolve a server-relative URL (e.g. /local/tts/x.mp3) to HA's absolute URL -- the renderer
