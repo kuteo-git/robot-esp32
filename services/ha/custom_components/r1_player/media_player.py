@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import timedelta
 import json
 import logging
+import os
 import urllib.parse
 import urllib.request
 
@@ -39,6 +40,9 @@ CONF_UDN = "udn"  # accepted but unused now (kept so existing configuration.yaml
 DEFAULT_NAME = "R1 Direct"
 APP_PORT = 8088
 SCAN_INTERVAL = timedelta(seconds=10)
+# The Mac runs pytube on :114 and, unlike this HA host, has a healthy link to the R1. We hand it the
+# clip's HA URL and it fetches + pushes to the speaker. See pytube_api.py /relay.
+RELAY_URL = "http://10.25.113.151:114/relay"
 
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
     {
@@ -95,6 +99,28 @@ class R1Device:
             self._get("play?" + q)
         except Exception as e:
             _LOGGER.warning("R1 mp3 play failed: %s", e)
+
+    def relay_play(self, src_url, title):
+        """Ask the Mac relay to fetch src_url and push it to this R1 (Mac<->R1 link is healthy)."""
+        q = urllib.parse.urlencode({
+            "src": src_url, "target": "%s:%d" % (self.host, APP_PORT), "title": title or "R1"})
+        with urllib.request.urlopen(
+                urllib.request.Request(RELAY_URL + "?" + q, headers={"Connection": "close"}),
+                timeout=70) as r:
+            return r.read().decode()
+
+    def push_file(self, path, title):
+        """PUSH the clip to the R1 (POST body = the audio). The R1's outbound link to HA stalls, so we
+        read the file here (HA-local, instant) and send it on the reliable inbound path to :8088."""
+        with open(path, "rb") as fh:
+            data = fh.read()
+        url = "http://%s:%d/api/mp3/push?title=%s" % (
+            self.host, APP_PORT, urllib.parse.quote(title or "R1", safe=""))
+        req = urllib.request.Request(
+            url, data=data, method="POST",
+            headers={"Content-Type": "application/octet-stream", "Connection": "close"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read().decode()
 
     def _cmd(self, path):
         try:
@@ -167,10 +193,10 @@ class R1Player(MediaPlayerEntity):
         await self.hass.async_add_executor_job(self._dev.set_volume, max(0, min(100, int(round(volume * 100)))))
 
     async def async_play_media(self, media_type, media_id, **kwargs):
-        _LOGGER.warning("r1 play_media type=%s id=%s announce=%s extra=%s",
-                        media_type, media_id, kwargs.get("announce"), kwargs.get("extra"))
-        # Resolve a server-relative id (e.g. /local/tts/x.mp3) against HA's INTERNAL url -- the speaker
-        # is on the LAN and cannot reach an external (Nabu Casa / https) URL.
+        title = (kwargs.get("extra") or {}).get("title") or "R1"
+        self._attr_media_title = str(title)
+
+        # Resolve the clip to an absolute HA URL (internal -- the LAN hosts can't reach Nabu Casa).
         url = media_id
         if url.startswith("/"):
             base = self.hass.config.internal_url
@@ -178,6 +204,14 @@ class R1Player(MediaPlayerEntity):
                 from homeassistant.helpers.network import get_url
                 base = get_url(self.hass, prefer_external=False, allow_external=False)
             url = base.rstrip("/") + url
-        title = (kwargs.get("extra") or {}).get("title") or "R1"
-        self._attr_media_title = str(title)
+
+        # Primary: relay through the Mac, which has a healthy link to the R1 (this HA host does not --
+        # its push resets mid-transfer). The Mac fetches the URL and pushes the bytes to the speaker.
+        try:
+            await self.hass.async_add_executor_job(self._dev.relay_play, url, str(title))
+            return
+        except Exception as e:
+            _LOGGER.warning("R1 relay_play failed (%s), falling back to direct fetch", e)
+
+        # Fallback: tell the R1 to fetch the URL itself (works only while the HA<->R1 link holds).
         await self.hass.async_add_executor_job(self._dev.play, url, str(title))
