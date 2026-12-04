@@ -7,6 +7,8 @@ source .venv-chunkformer/bin/activate
 # is IDENTICAL to large (lossless conversion). Benchmark: TF-large ~6.2s/sentence -> MLX-large ~1.8s/sentence.
 # To reconvert: ./convert_phowhisper_mlx.sh vinai/PhoWhisper-large
 export WHISPER_BACKEND="chunkformer"
+# RNN-T over CTC: 8/9 commands right (WER 2%) against 7/9 (4%) on the same clips, 0.14s a clip.
+export WHISPER_CHUNKFORMER_PATH="$(pwd)/models/chunkformer-rnnt-large-vie"
 export WHISPER_MLX_PATH="$(pwd)/models/phowhisper-large-mlx"
 # Fallback to transformers+MPS: change WHISPER_BACKEND="transformers" (uses WHISPER_MODEL below). Medium MLX:
 # change WHISPER_MLX_PATH -> .../phowhisper-medium-mlx (~1s/sentence, worse than large on long sentences).
