@@ -69,7 +69,9 @@ class ASRProviderBase(ABC):
 
             # 如果没有语音，且之前也没有声音，缓存部分音频
             if not audio_have_voice and not conn.client_have_voice:
-                conn.asr_audio = conn.asr_audio[-10:]
+                # 20 packets = 1.2s at 60ms: Silero can take longer than 600ms to call a soft
+                # first syllable speech, and the old 10 cut "ngày" off "ngày mai trời có mưa không".
+                conn.asr_audio = conn.asr_audio[-20:]
                 return
 
             # 自动模式下通过VAD检测到语音停止时触发识别

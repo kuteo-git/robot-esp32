@@ -115,7 +115,9 @@ class ListenTextMessageHandler(TextMessageHandler):
                     enqueue_asr_report(conn, "嘿，你好呀", [])
                     await startToChat(conn, "嘿，你好呀")
                 else:
-                    conn.just_woken_up = True
+                    # No just_woken_up here: it mutes 2s from the next audio packet to keep a spoken
+                    # wake word's tail out of ASR. A typed command has no tail, and on the R1 that
+                    # next packet is the start of the user's question.
                     # 上报纯文字数据（复用ASR上报功能，但不提供音频数据）
                     enqueue_asr_report(conn, original_text, [])
                     # 否则需要LLM对文字内容进行答复
