@@ -5,6 +5,7 @@ Optional Moonshine pre-filter in front of it (see PREFILTER below).
 xiaozhi-server (ASR type=openai) calls into this.
 Run:  python whisper_server.py   (default port 8001)
 """
+import math
 import os
 import re
 import glob
@@ -20,6 +21,7 @@ import time
 from datetime import datetime
 
 from _logsetup import make_logger, install_request_logging
+from speech_rate import too_fast
 
 log = make_logger("whisper")
 
@@ -160,8 +162,13 @@ def _save_audio(src_path, text):
     except Exception as e:
         log(f"lưu audio lỗi: {e}")
 
-# BACKEND: "mlx" (Apple Silicon/Metal, ~3-5x faster — PhoWhisper-medium already converted) or
-# "transformers" (pipeline + MPS, older/slower). To reconvert to MLX: services/convert_phowhisper_mlx.sh.
+# BACKEND: "chunkformer" (ChunkFormer-CTC-large-vie, CPU; WHISPER_CHUNKFORMER_PATH), "mlx" (Apple
+# Silicon/Metal, PhoWhisper converted) or "transformers" (pipeline + MPS, older/slower).
+# 2026-12-04: chunkformer replaced PhoWhisper-large. On 9 R1 commands with known answers it got 7
+# right (WER 4%) against PhoWhisper's 6 (11%), at 0.19s a clip against 1.25s; it was the only model
+# to hear "ngày mai trời có mưa không". Bench and clips: /Volumes/Data2/dev/asr-bench. It needs its
+# own venv (.venv-chunkformer): its deps pin torch/transformers apart from the other services.
+# To reconvert PhoWhisper to MLX: services/convert_phowhisper_mlx.sh.
 BACKEND = os.environ.get("WHISPER_BACKEND", "mlx").lower()
 MLX_PATH = os.environ.get(
     "WHISPER_MLX_PATH",
@@ -241,6 +248,15 @@ if BACKEND == "mlx":
                 break
         text = tok.decode([t for t in kept if t < tok.eot]).strip()
         return text, sum(lps) / len(lps)
+elif BACKEND == "chunkformer":
+    from chunkformer import ChunkFormerModel
+    CHUNKFORMER_PATH = os.environ.get(
+        "WHISPER_CHUNKFORMER_PATH",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "chunkformer-ctc-large-vie"),
+    )
+    _chunkformer = ChunkFormerModel.from_pretrained(CHUNKFORMER_PATH)
+    ACTIVE = CHUNKFORMER_PATH
+    log(f"backend=chunkformer, model '{CHUNKFORMER_PATH}' (CPU)")
 else:
     import torch
     from transformers import pipeline
@@ -357,6 +373,10 @@ def _run_pipe(path):
     """Run STT via the configured backend; returns text. MLX = mlx_whisper, otherwise = transformers pipeline."""
     global _last_activity
     _last_activity = time.time()
+    if BACKEND == "chunkformer":
+        return _chunkformer.endless_decode(audio_path=path, chunk_size=64, left_context_size=128,
+                                           right_context_size=128, total_batch_duration=1800,
+                                           return_timestamps=False).strip()
     if BACKEND == "mlx":
         with _mlx_lock:
             text, lp = _mlx_decode_once(path)
@@ -392,22 +412,23 @@ if VAD_ENABLED:
         log(f"VAD load lỗi (tắt VAD): {e}")
 
 
-def _has_speech(path) -> bool:
-    """True if Silero VAD finds AT LEAST 1 speech segment; a noise/silence clip -> False -> skip Whisper."""
+def _voiced_seconds(path) -> float:
+    """Seconds of speech Silero VAD finds in the clip: 0 for noise/silence (skip Whisper), math.inf
+    when it cannot tell (VAD off or unloaded, unreadable clip, not 16 kHz), which lets the clip through."""
     if _vad_model is None:
-        return True
+        return math.inf
     try:
         a, sr = sf.read(path, dtype="float32", always_2d=False)
         if getattr(a, "ndim", 1) > 1:
             a = a.mean(axis=1)
         if sr != 16000 or a.size == 0:
-            return True  # VAD runs at 16k; a different rate -> let it through, safe default
+            return math.inf
         from silero_vad import get_speech_timestamps
         ts = get_speech_timestamps(a, _vad_model, sampling_rate=16000, threshold=VAD_THRESHOLD)
-        return len(ts) > 0
+        return sum(t["end"] - t["start"] for t in ts) / 16000.0
     except Exception as e:
         log(f"VAD lỗi (cho qua): {e}")
-        return True
+        return math.inf
 
 
 app = FastAPI()
@@ -420,7 +441,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 @app.get("/health")
 def health():
     return {"status": "ok", "backend": BACKEND, "model": ACTIVE,
-            "device": "mlx-metal" if BACKEND == "mlx" else DEVICE,
+            "device": "mlx-metal" if BACKEND == "mlx" else "cpu" if BACKEND == "chunkformer" else DEVICE,
             "prefilter": PREFILTER_PATH if (PREFILTER_ENABLED and _prefilter is not None) else None}
 
 
@@ -477,7 +498,8 @@ async def transcribe(file: UploadFile = File(...), model: str = Form(None)):
             log(f"bỏ qua audio {reason} (khỏi chạy Whisper)")
             _save_audio(path, f"GATED_{reason}")
             return JSONResponse({"text": ""})
-        if VAD_ENABLED and not _has_speech(path):
+        voiced = _voiced_seconds(path) if VAD_ENABLED else math.inf
+        if voiced == 0:
             log("bỏ: VAD không thấy giọng (ồn/im) -> khỏi chạy Whisper")
             _save_audio(path, "VAD_no_speech")
             return JSONResponse({"text": ""})
@@ -494,6 +516,9 @@ async def transcribe(file: UploadFile = File(...), model: str = Form(None)):
         os.unlink(path)
     if _looks_like_hallucination(text):
         log(f"bỏ qua câu nghi ảo giác ({dt:.1f}s): {text!r}")
+        text = ""
+    elif too_fast(text, voiced):
+        log(f"bỏ qua câu dài hơn giọng ({voiced:.2f}s có giọng, {dt:.1f}s): {text!r}")
         text = ""
     elif text:
         log(f"STT OK ({dt:.1f}s): {text!r}")

@@ -1,10 +1,12 @@
 #!/bin/zsh
 cd "$(dirname "$0")"
-source .venv/bin/activate
+# 2026-12-04: STT is ChunkFormer-CTC-large-vie (WHISPER_BACKEND=chunkformer, see whisper_server.py),
+#   in its own venv. To go back to PhoWhisper-large: source .venv/bin/activate and WHISPER_BACKEND="mlx".
+source .venv-chunkformer/bin/activate
 # 2026-06-28: STT switched to MLX (Apple Silicon/Metal) — ~3.5x faster than transformers+MPS, accuracy
 # is IDENTICAL to large (lossless conversion). Benchmark: TF-large ~6.2s/sentence -> MLX-large ~1.8s/sentence.
 # To reconvert: ./convert_phowhisper_mlx.sh vinai/PhoWhisper-large
-export WHISPER_BACKEND="mlx"
+export WHISPER_BACKEND="chunkformer"
 export WHISPER_MLX_PATH="$(pwd)/models/phowhisper-large-mlx"
 # Fallback to transformers+MPS: change WHISPER_BACKEND="transformers" (uses WHISPER_MODEL below). Medium MLX:
 # change WHISPER_MLX_PATH -> .../phowhisper-medium-mlx (~1s/sentence, worse than large on long sentences).
