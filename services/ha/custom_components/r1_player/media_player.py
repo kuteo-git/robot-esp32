@@ -40,7 +40,10 @@ _LOGGER = logging.getLogger(__name__)
 CONF_UDN = "udn"  # accepted but unused now (kept so existing configuration.yaml validates)
 DEFAULT_NAME = "R1 Direct"
 APP_PORT = 8088
-SCAN_INTERVAL = timedelta(seconds=10)
+# Short enough that a queue driver (pytube_player) hears an announcement end within a few seconds and
+# takes its song back; /api/mp3/state is a cheap local read on the speaker.
+SCAN_INTERVAL = timedelta(seconds=3)
+STARTED_WAIT_S = 5
 # The Mac runs pytube on :114 and, unlike this HA host, has a healthy link to the R1. We hand it the
 # clip's HA URL and it fetches + pushes to the speaker. See pytube_api.py /relay.
 RELAY_URL = "http://10.25.113.151:114/relay"
@@ -156,6 +159,16 @@ class R1Device:
     def set_volume(self, level):
         self._cmd("volume?level=%d" % int(level))
 
+    def wait_started(self):
+        """Until the clip just sent has left "buffering" (a local file prepares in well under a
+        second), so the state HA writes after play_media says playing and a caller can seek at once."""
+        deadline = time.monotonic() + STARTED_WAIT_S
+        while time.monotonic() < deadline:
+            s = self.state()
+            if s is not None and s.get("state") != "buffering":
+                return
+            time.sleep(0.25)
+
     def state(self):
         """Returns the player state dict, or None when the app is unreachable."""
         try:
@@ -228,6 +241,7 @@ class R1Player(MediaPlayerEntity):
         if local and os.path.isfile(local):
             try:
                 await self.hass.async_add_executor_job(self._dev.push_file, local, str(title))
+                await self.hass.async_add_executor_job(self._dev.wait_started)
                 return
             except Exception as e:
                 _LOGGER.warning("R1 push_file failed (%s), falling back to URL fetch", e)
