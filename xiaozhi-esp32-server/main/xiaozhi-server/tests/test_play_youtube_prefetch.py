@@ -23,7 +23,7 @@ def song(vid):
     return {"video_id": vid, "title": vid.upper()}
 
 
-def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=()):
+def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=()):
     """Play `songs` with every external call stubbed. A download takes `download_s` (in its
     thread), a song plays `play_s`, and `during(conn, vid, n)` runs as the n-th song ends and
     returns how that wait ends ("next" unless it says otherwise). Returns a record of the songs
@@ -39,6 +39,8 @@ def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=()):
     def _download(video_id, cache_dir):
         rec["fetched"].append(video_id)
         time.sleep(download_s)
+        if video_id in refused:
+            raise play_youtube.YouTubeRefused(video_id)
         if video_id in failing:
             failing.discard(video_id)
             return None
@@ -157,6 +159,20 @@ def test_a_failed_prefetch_is_downloaded_again_at_its_turn():
 def test_the_track_length_is_probed_off_the_event_loop():
     rec = _run([song("a")])
     assert rec["probe_on_loop"] == [False], rec["probe_on_loop"]
+
+
+def test_a_bot_check_stops_the_queue_instead_of_skipping_through_it():
+    """2026-11-14 18:45: YouTube refused the address and the R1 tried a new song every ten
+    seconds, each one refused the same way."""
+    rec = _run([song(v) for v in "abc"], refused={"a", "b", "c"})
+    assert rec["fetched"] == ["a"], f"asked YouTube for {rec['fetched']} after it had refused"
+    assert rec["played"] == [], rec["played"]
+
+
+def test_a_bot_check_on_the_prefetch_ends_after_the_playing_song():
+    rec = _run([song(v) for v in "abc"], download_s=0.05, play_s=0.2, refused={"b", "c"})
+    assert rec["played"] == ["/tmp/a.mp3"], rec["played"]
+    assert rec["fetched"] == ["a", "b"], rec["fetched"]
 
 
 def run():

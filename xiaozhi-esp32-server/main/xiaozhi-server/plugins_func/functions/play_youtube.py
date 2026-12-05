@@ -82,10 +82,18 @@ def _pytube_cache_dir(conn):
     return cfg.get("cache_dir") or os.environ.get("PYTUBE_DIR", "")
 
 
+class YouTubeRefused(Exception):
+    """pytube says YouTube refuses this address for now (its bot check): every song would be."""
+
+
 def _download(video_id, cache_dir):
     """Trigger the download (if not cached yet) then return the local mp3 path, or None."""
     try:
-        requests.get(f"{PYTUBE}/v3/video/{video_id}", params={"device": PYTUBE_DEVICE}, timeout=120)
+        r = requests.get(f"{PYTUBE}/v3/video/{video_id}", params={"device": PYTUBE_DEVICE}, timeout=120)
+        if r.status_code == 503 and (r.json() or {}).get("bot_check"):
+            raise YouTubeRefused(video_id)
+    except YouTubeRefused:
+        raise
     except Exception as e:
         logger.bind(tag=TAG).warning(f"trigger download {video_id}: {e}")
     matches = glob.glob(os.path.join(cache_dir, f"*_{video_id}.mp3"))
@@ -561,9 +569,16 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                     logger.bind(tag=TAG).info(f"play_youtube: {announce}")
                 await _send_now_playing(conn, song, state="downloading")
 
-                path = await prefetched if prefetched else None
-                if not path:
-                    path = await asyncio.to_thread(_fetch, song, cache_dir)
+                try:
+                    path = await prefetched if prefetched else None
+                    if not path:
+                        path = await asyncio.to_thread(_fetch, song, cache_dir)
+                except YouTubeRefused:
+                    # Skipping on would ask again for every song in the queue, and each ask is more
+                    # traffic from an address YouTube already suspects.
+                    logger.bind(tag=TAG).warning(f"play_youtube: YouTube bot check on {vid} -> stop")
+                    _say(conn, "YouTube đang tạm chặn nhà mình, vài phút nữa bảo tao mở lại nha.")
+                    break
                 if getattr(conn, "_yt_session", None) != my_session or _conn_closed(conn):
                     break
                 if not path:
