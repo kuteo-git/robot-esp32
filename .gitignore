@@ -29,7 +29,7 @@ xiaozhi-esp32-server/main/xiaozhi-server/models/
 
 
 
-# MLX whisper models (lớn ~4.5GB, convert bằng services/convert_phowhisper_mlx.sh)
+# Model weights (STT ChunkFormer, TTS VieNeu): downloaded, never committed
 # Loại từng mục con chứ không loại cả thư mục: git không un-ignore được file nằm trong
 # một thư mục đã bị loại, nên "services/models/" sẽ khiến dòng !… bên dưới vô hiệu.
 services/models/*

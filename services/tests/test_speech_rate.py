@@ -2,7 +2,7 @@
 
 Cases are real R1 clips from services/asr_debug (2026-12-04), voiced seconds measured by Silero.
 
-Run: services/.venv/bin/python -m pytest services/tests/test_speech_rate.py
+Run: services/.venv-xiaozhi/bin/python -m pytest services/tests/test_speech_rate.py
 """
 import math
 import os

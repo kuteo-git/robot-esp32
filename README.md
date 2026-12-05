@@ -20,7 +20,7 @@ Device (ESP32-S3 robot, or any xiaozhi-protocol client)
    ▼
 xiaozhi-server (Python)
    ├─ VAD   : SileroVAD (local)          — segments speech
-   ├─ ASR   : Whisper (local)            → :8001
+   ├─ ASR   : ChunkFormer (local)        → :8001
    ├─ LLM   : client-supplied (R1/Android BYO model) | any OpenAI-compatible provider | Ollama (local)
    ├─ TTS   : VieNeu-TTS (local)         → :8002
    └─ Intent: function_call → Home Assistant / weather / news / music plugins
@@ -32,13 +32,13 @@ Device fetches the server address + timezone at boot
 **One spoken turn:**
 1. The device hears its wake word on-chip (offline) and starts recording.
 2. It streams Opus audio over WebSocket to `xiaozhi-server :8000`.
-3. SileroVAD cuts the utterance when you stop talking → sends the wav to **Whisper :8001** → Vietnamese text.
+3. SileroVAD cuts the utterance when you stop talking → sends the wav to **STT :8001** → Vietnamese text.
 4. Text + conversation history + your device list → the **LLM**.
 5. If it's a home command, the LLM calls a tool (`hass_set_state`, `hass_get_state`, `play_music_room`, …) → Home Assistant REST API.
 6. The reply text → **VieNeu-TTS :8002** → wav → the server encodes Opus (48 kHz stereo, 160 kbps)
    → plays on the device speaker.
 
-**Three processes are the minimum working system:** Whisper (`:8001`), VieNeu (`:8002`), and
+**Three processes are the minimum working system:** STT (`:8001`), VieNeu (`:8002`), and
 xiaozhi-server (`:8000` / `:8003`). Everything else is optional.
 
 ---
@@ -82,14 +82,14 @@ cp xiaozhi-esp32-server/main/xiaozhi-server/data/.config.example.yaml \
 #   then edit it: your LAN IP, an LLM api_key, and (optionally) Home Assistant + device list
 
 # 4. download the required Silero VAD model (see SETUP.md §4) and start the core loop:
-services/.venv/bin/python services/whisper_server.py   # :8001 STT
+services/run_stt.sh                                   # :8001 STT
 services/.venv/bin/python services/vieneu_server.py    # :8002 TTS
 conda run -n xiaozhi python xiaozhi-esp32-server/main/xiaozhi-server/app.py  # :8000 / :8003
 ```
 
 Health checks:
 ```bash
-curl http://127.0.0.1:8001/health        # Whisper
+curl http://127.0.0.1:8001/health        # STT
 curl http://127.0.0.1:8002/health        # VieNeu
 curl http://127.0.0.1:8003/xiaozhi/ota/   # xiaozhi-server OTA
 ```
@@ -198,7 +198,7 @@ then restart the server. (For a new *kind* of action, add an `elif` branch in `h
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Config change has no effect | service not restarted | restart xiaozhi-server. |
-| Whisper produces garbage on noise | hallucination on background noise/fans | already filtered in `whisper_server.py`; move the mic away from noise. |
+| STT produces garbage on noise | hallucination on background noise/fans | already filtered in `stt_server.py`; move the mic away from noise. |
 | Choppy TTS playback | weak 2.4 GHz Wi-Fi | move the device closer to the router. |
 | "No such device" replies | server not restarted / device not reconnected | restart, wait for reconnect. |
 | Time off by an hour | wrong `timezone_offset` | set the correct offset, reboot the device. |
@@ -218,7 +218,7 @@ robot-esp32/
 ├─ run_server.sh                ← run xiaozhi-server alone
 ├─ build_*.sh                   ← one-time env setup helpers
 ├─ services/                    ← this project's own Python services
-│  ├─ whisper_server.py         ← STT :8001
+│  ├─ stt_server.py             ← STT :8001
 │  ├─ vieneu_server.py          ← TTS :8002
 │  ├─ weather_server.py, power_outage_server.py, search_server.py, pytube_api.py, ...
 │  └─ requirements.txt          ← services/.venv dependencies

@@ -16,8 +16,8 @@ done
 
 # Whisper has no plist -- still started by hand.
 if ! lsof -nP -tiTCP:8001 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "Starting Whisper (STT) :8001 ..."
-  nohup "$BASE/services/run_whisper.sh" > "$BASE/logs/whisper.log" 2>&1 &
+  echo "Starting STT :8001 ..."
+  nohup "$BASE/services/run_stt.sh" > "$BASE/logs/stt.log" 2>&1 &
 fi
 
 sleep 2

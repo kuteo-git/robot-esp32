@@ -1,0 +1,9 @@
+# Venv for stt_server.py only (.venv-chunkformer, Python 3.14): chunkformer pins torch and
+# transformers apart from the shared .venv. audioop-lts: chunkformer's pydub needs audioop, gone
+# from the standard library since Python 3.13.
+audioop-lts==0.2.2
+chunkformer==1.2.2
+fastapi==0.165.1
+python-multipart==0.0.34
+silero-vad==6.3
+uvicorn==0.55.0

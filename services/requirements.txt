@@ -1,5 +1,5 @@
 # Generated: services/.venv (Python 3.12, macOS) — pip freeze
-# Shared venv for: whisper_server.py, vieneu_server.py, weather, power-outage,
+# Shared venv for: vieneu_server.py, weather, power-outage,
 # search, pytube, r1_watchdog. Install: pip install -r services/requirements.txt
 accelerate==1.14.0
 aioconsole==0.8.2

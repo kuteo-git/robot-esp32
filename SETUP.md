@@ -16,7 +16,7 @@ Device (ESP32-S3 robot, or any xiaozhi-protocol client)
    ▼
 xiaozhi-server (Python, core/websocket_server.py)
    ├─ VAD   : SileroVAD (local, ONNX)          — cuts speech segments
-   ├─ ASR   : Whisper large-v3-turbo (local)    → services/whisper_server.py :8001
+   ├─ ASR   : ChunkFormer RNN-T (local, CPU)    → services/stt_server.py :8001
    ├─ LLM   : client-supplied (R1/Android BYO model, §5.1) or any OpenAI-compatible provider or Ollama
    ├─ TTS   : VieNeu-TTS (local)                → services/vieneu_server.py :8002
    └─ Intent: function_call → Home Assistant (optional) / weather / news / music plugins
@@ -25,7 +25,7 @@ xiaozhi-server (Python, core/websocket_server.py)
 Device fetches server address + timezone at boot
 ```
 
-Three processes make up the minimum working system: `whisper_server.py` (:8001),
+Three processes make up the minimum working system: `stt_server.py` (:8001),
 `vieneu_server.py` (:8002), and `xiaozhi-server`'s `app.py` (:8000 / :8003). Everything else
 (weather, search, music, Home Assistant) is optional and layered on top.
 
@@ -35,8 +35,8 @@ Three processes make up the minimum working system: `whisper_server.py` (:8001),
 
 | Requirement | Why | Notes |
 |---|---|---|
-| macOS (Apple Silicon) or Linux | Runs the Python services | Apple Silicon gets GPU acceleration (MPS) for Whisper/VieNeu for free. On Linux/Intel, set `WHISPER_DEVICE=cpu` — slower but works. |
-| Python 3.12 | `services/` (Whisper, VieNeu, weather, etc.) | Install via `python.org`, `pyenv`, or your OS package manager. |
+| macOS (Apple Silicon) or Linux | Runs the Python services | Apple Silicon gets GPU acceleration for VieNeu. STT runs on CPU everywhere. |
+| Python 3.12 | `services/` (VieNeu, weather, etc.; STT needs Python 3.14, see §4.2) | Install via `python.org`, `pyenv`, or your OS package manager. |
 | Conda (Miniconda/Anaconda) | `xiaozhi-server` itself needs **Python 3.10** specifically (pinned by its `requirements.txt`, notably `torch==2.2.2`) | https://docs.conda.io/en/latest/miniconda.html |
 | `ffmpeg` | Audio decode/encode (Whisper, pytube, TTS pipeline) | `brew install ffmpeg` / `apt install ffmpeg` |
 | git | Clone this repo + the Silero VAD model repo | |
@@ -105,26 +105,18 @@ The code expects the ONNX weights at exactly
 `models/snakers4_silero-vad/src/silero_vad/data/silero_vad.onnx` — cloning the upstream repo as
 above puts them there.
 
-### 4.2 Whisper (STT)
+### 4.2 STT
 
-`services/whisper_server.py` defaults to `WHISPER_BACKEND=mlx` (Apple Silicon only, via
-`mlx_whisper`) and expects an **already-converted local model** at
-`services/models/phowhisper-medium-mlx` (or wherever `WHISPER_MLX_PATH` points). It does **not**
-auto-download this — convert it yourself once:
+`services/stt_server.py` runs ChunkFormer RNN-T (`khanhld/chunkformer-rnnt-large-vie`) on CPU, in its
+own venv, because chunkformer pins torch and transformers apart from the shared `.venv`. The model
+is not downloaded automatically:
 ```bash
-services/.venv/bin/pip install mlx mlx-whisper huggingface_hub   # if not already in requirements.txt
-services/convert_phowhisper_mlx.sh vinai/PhoWhisper-medium
+python3.14 -m venv services/.venv-chunkformer
+services/.venv-chunkformer/bin/pip install -r services/requirements-stt.txt
+services/.venv-chunkformer/bin/hf download khanhld/chunkformer-rnnt-large-vie \
+    --local-dir services/models/chunkformer-rnnt-large-vie
 ```
-(swap in `vinai/PhoWhisper-large` for better accuracy at the cost of speed; either way it converts
-a Vietnamese-tuned Whisper checkpoint to MLX/float16, ~3.5x faster than `transformers` on Metal).
-
-**Not on Apple Silicon, or don't want to convert a model?** Use the `transformers` fallback
-instead — this one *does* auto-download from Hugging Face on first request:
-```bash
-WHISPER_BACKEND=transformers WHISPER_MODEL=openai/whisper-large-v3-turbo services/.venv/bin/python services/whisper_server.py
-```
-(Verified live: booting with the default MLX backend and a locally-converted PhoWhisper-medium
-model works and `/health` reports `{"status":"ok","backend":"mlx",...}`.)
+Another path goes in `STT_MODEL_PATH`.
 
 ### 4.3 VieNeu (TTS)
 
@@ -198,7 +190,7 @@ Four separate terminals (or use a process manager once you're past the "does it 
 
 ```bash
 # Terminal 1 — STT
-services/.venv/bin/python services/whisper_server.py
+services/run_stt.sh
 
 # Terminal 2 — TTS
 services/.venv/bin/python services/vieneu_server.py
@@ -210,7 +202,7 @@ python xiaozhi-esp32-server/main/xiaozhi-server/app.py
 
 ### Expected output
 
-- **Whisper** (`services/whisper_server.py`): a Uvicorn startup log ending in
+- **STT** (`services/stt_server.py`): a Uvicorn startup log ending in
   `Uvicorn running on http://0.0.0.0:8001`.
 - **VieNeu** (`services/vieneu_server.py`): similar, ending in `...on http://0.0.0.0:8002`. First
   request will be slow (model load/download).
@@ -229,7 +221,7 @@ python xiaozhi-esp32-server/main/xiaozhi-server/app.py
 ### Health checks
 
 ```bash
-curl http://127.0.0.1:8001/health   # -> {"status":"ok", ..., "device":"mps"|"cpu"}
+curl http://127.0.0.1:8001/health   # -> {"status":"ok","model":"...","device":"cpu"}
 curl http://127.0.0.1:8002/health   # -> {"status":"ok","voice":"Thùy Dung",...}
 curl http://127.0.0.1:8003/xiaozhi/ota/   # -> JSON (server info) or a small HTML page
 ```
@@ -239,7 +231,7 @@ If all three respond, the core loop is up. Point a xiaozhi-protocol device's OTA
 
 > **Verified**: all three services above were actually started from a clean checkout of this repo
 > (reusing already-downloaded model weights to skip re-downloading multi-GB files) and confirmed
-> healthy — `whisper_server.py` (`backend":"mlx"`), `vieneu_server.py` (`"status":"ok"`), and
+> healthy — the STT server, `vieneu_server.py` (`"status":"ok"`), and
 > `xiaozhi-server/app.py` (VAD/ASR/LLM/intent all initialized, OTA endpoint responded 200). The
 > `log_web.py` and `search_server.py` auxiliary services were spot-checked the same way. LLM
 > replies weren't exercised end-to-end in this check (would need a real API key), but the whole
@@ -291,7 +283,6 @@ conda run -n xiaozhi pip install -r xiaozhi-esp32-server/main/xiaozhi-server/req
 |---|---|---|
 | `xiaozhi-server` exits immediately on startup | Missing Silero VAD model | Redo step 4.1; check the file exists at `models/snakers4_silero-vad/src/silero_vad/data/silero_vad.onnx`. |
 | `xiaozhi-server` exits with a YAML error | Bad edit to `.config.yaml` | YAML is indentation-sensitive; the `prompt:` and `devices:` fields **must** use the `|` block-scalar form (see the example file's comments). |
-| `whisper_server.py` fails to start / very slow | Wrong `WHISPER_DEVICE` for your hardware | Apple Silicon: `mps` (default). Everything else: `WHISPER_DEVICE=cpu`. |
 | `curl .../health` connection refused | Service not actually running, or wrong port already in use | Check the terminal for a traceback; check `lsof -i :8001` (etc.) for a port clash. |
 | LLM calls fail / empty responses | No valid LLM configured (server-side or client-side) | Either give `selected_module.LLM` a real `api_key`/`base_url` (verify with a plain `curl` first), or have the client send an `llm_config` — see [§5.1](#51-byo-model-from-the-client-no-server-side-llm-key). Check the log for `Per-session client LLM applied` vs `Client llm_config not applied`. |
 | Device connects but robot never "wakes" | Wake word / greeting config mismatch | See the `enable_greeting` / `wakeup_words` comments in `.config.example.yaml` — misconfiguring these is a common trap. |
