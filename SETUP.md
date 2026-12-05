@@ -223,7 +223,7 @@ python xiaozhi-esp32-server/main/xiaozhi-server/app.py
 
 ```bash
 curl http://127.0.0.1:8001/health   # -> {"status":"ok","model":"...","device":"cpu"}
-curl http://127.0.0.1:8002/health   # -> {"status":"ok","voice":"Thùy Dung",...}
+curl http://127.0.0.1:8002/health   # -> {"status":"ok","voice":"<VIENEU_VOICE>",...}
 curl http://127.0.0.1:8003/xiaozhi/ota/   # -> JSON (server info) or a small HTML page
 ```
 
@@ -232,7 +232,7 @@ If all three respond, the core loop is up. Point a xiaozhi-protocol device's OTA
 
 > **Verified**: all three services above were actually started from a clean checkout of this repo
 > (reusing already-downloaded model weights to skip re-downloading multi-GB files) and confirmed
-> healthy — the STT server, `vieneu_server.py` (`"status":"ok"`, then in this repo), and
+> healthy — the STT server, `vieneu_server.py` (`"status":"ok"`; it was in this repository then, and is in vieneu-server now), and
 > `xiaozhi-server/app.py` (VAD/ASR/LLM/intent all initialized, OTA endpoint responded 200). The
 > `log_web.py` and `search_server.py` auxiliary services were spot-checked the same way. LLM
 > replies weren't exercised end-to-end in this check (would need a real API key), but the whole
