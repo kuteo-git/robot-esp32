@@ -1,6 +1,6 @@
 ---
 name: robot-service-logging
-description: Use whenever writing, editing, or reviewing a Python service under services/ (a new REST helper, or changes to weather/power-outage/search/lunar/news/whisper/moonshine/vieneu/pytube/log_web) — establishes the required logging convention (timestamp format, per-request timing line) so it tails correctly in the shared log viewer.
+description: Use whenever writing, editing, or reviewing a Python service under services/ (a new REST helper, or changes to weather/power-outage/search/lunar/news/whisper/moonshine/log_web) — establishes the required logging convention (timestamp format, per-request timing line) so it tails correctly in the shared log viewer.
 ---
 
 # Robot service logging convention
@@ -41,11 +41,10 @@ app = FastAPI()
 install_request_logging(app, "myservice", log)
 ```
 
-**Flask services** (only `pytube_api.py` today): use `install_flask_request_logging` instead —
-same idea, `@app.before_request`/`@app.after_request` hooks. If the service already uses stdlib
-`logging` with a `logging.basicConfig(format="%(asctime)s - <service> - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S")`,
-that format is already correct — just wire the request-timing hook in on top of it (see
-`pytube_api.py` for the pattern: wrap `logger.info`/`logger.error` etc. as the `log` callback).
+If the service already uses stdlib `logging` with
+`logging.basicConfig(format="%(asctime)s - <service> - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S")`,
+that format is already correct: wire the request-timing hook in on top of it, passing a wrapper
+of `logger.info`/`logger.error` as the `log` callback.
 
 ## 2. Timestamp + line format (non-negotiable)
 
@@ -60,7 +59,7 @@ services looked like before this convention and it doesn't reliably colorize lev
 
 ## 3. Every REST endpoint needs a request/response timing line
 
-This is what `install_request_logging` / `install_flask_request_logging` give you for free: one
+This is what `install_request_logging` gives you for free: one
 summary line per HTTP request —
 
 ```
@@ -75,7 +74,7 @@ timing line, they don't replace it.
 
 ## 4. New service checklist
 
-- [ ] `from _logsetup import make_logger, install_request_logging` (or the Flask equivalent).
+- [ ] `from _logsetup import make_logger, install_request_logging`.
 - [ ] `log = install_request_logging(app, "<service>")` right after `app = FastAPI()` (or split
       form if you need `log` earlier).
 - [ ] No local `def log(msg): print(...)` — always go through `_logsetup`.
@@ -87,4 +86,4 @@ timing line, they don't replace it.
 ## Reference
 
 See `services/_logsetup.py` for the implementation, and any of `weather_server.py`,
-`lunar_server.py`, `news_server.py`, `vieneu_server.py` for real usage examples.
+`lunar_server.py`, `news_server.py` for real usage examples.

@@ -25,7 +25,7 @@ LOGS = {
     "vieneu Trúc Ly Nam (:8015)": "/tmp/robot-vieneu-trucly.log",
     "stt (ASR)": "/tmp/robot-stt.log",
     "moonshine (ASR)": "/tmp/robot-moonshine.log",
-    "pytube (yt:114)": "/tmp/robot-pytube.log",
+    "HA Youtube (:114)": "/tmp/ha-youtube.log",
     "weather (:8010)": "/tmp/robot-weather.log",
     "power-outage (:8011)": "/tmp/robot-poweroutage.log",
     "search (:8012)": "/tmp/robot-search.log",

@@ -25,7 +25,7 @@ xiaozhi-server (Python, vendored)
    ├─ VAD    SileroVAD (local), cuts each utterance
    ├─ ASR    ChunkFormer RNN-T (local)            → :8001
    ├─ LLM    the client's own model | an OpenAI-compatible endpoint | Ollama
-   ├─ TTS    VieNeu-TTS (local)                   → :8002
+   ├─ TTS    VieNeu-TTS (local, vieneu-server)    → :8002
    └─ Tools  function calls → Home Assistant, weather, news, music, search
    │  HTTP :8003 (OTA + vision)
    ▼
@@ -42,7 +42,7 @@ One spoken turn:
 4. The text, the conversation history and your device list go to the LLM.
 5. For a home command the LLM calls a tool (`hass_set_state`, `hass_get_state`,
    `hass_control_area`, `play_music_room` and others), which calls the Home Assistant REST API.
-6. The reply goes to VieNeu-TTS on `:8002`. The server encodes the WAV as Opus (48 kHz stereo,
+6. The reply goes to VieNeu-TTS on `:8002` ([vieneu-server](https://github.com/kuteo-git/vieneu-server), a separate repository). The server encodes the WAV as Opus (48 kHz stereo,
    160 kbps) and the device plays it.
 
 STT (`:8001`), VieNeu (`:8002`) and xiaozhi-server (`:8000` and `:8003`) are the minimum working
@@ -61,10 +61,10 @@ system. Everything else is optional.
 - **Home Assistant control** of lights, fans, AC and music by voice. The assistant remembers the
   last device ("tắt nó đi"), asks which one when a name matches several, and handles "every light
   in the kitchen" in one call.
-- **Music on every speaker.** The `pytube_player` component plays a YouTube playlist on the R1 or a
-  Google Cast speaker as a Home Assistant `media_player`, with a "Nghe Nhạc" dashboard card. When an
-  announcement cuts a song off, the song comes back 3 seconds before the cut once the announcement
-  ends, if the break lasted less than 10 minutes.
+- **Music on every speaker.** [HA Youtube](https://github.com/kuteo-git/HA-Youtube) (a separate repository) plays YouTube playlists on the R1 and
+  the Google Cast speakers as Home Assistant `media_player`s, with a dashboard card. The robot
+  reaches its server on `:114` for `play_youtube`, and asks Home Assistant to play a room's music
+  (`play_music_room`); "pause", "next" and "shuffle" for a speaker go to its HA Youtube player.
 - **Daily news bulletin.** An LLM edits the day's stories into one script, and the speaker starts
   reading about 2 seconds in while the rest is still being written.
 - **Helper services** for weather, the lunar calendar, power-outage schedules, web search and a live
@@ -79,7 +79,7 @@ system. Everything else is optional.
 ```bash
 git clone https://github.com/kuteo-git/robot-esp32.git && cd robot-esp32
 
-# 1. services/ (VieNeu and the helper services), Python 3.12
+# 1. services/ (the helper services), Python 3.12
 python3.12 -m venv services/.venv
 services/.venv/bin/pip install -r services/requirements.txt
 
@@ -98,9 +98,9 @@ cp xiaozhi-esp32-server/main/xiaozhi-server/data/.config.example.yaml \
    xiaozhi-esp32-server/main/xiaozhi-server/data/.config.yaml
 #    then set your LAN IP and, if you use them, Home Assistant and the device list
 
-# 5. the Silero VAD model (SETUP.md §4.1), then the core loop, one terminal each
+# 5. TTS: clone and install kuteo-git/vieneu-server (its README), which serves :8002
+# 6. the Silero VAD model (SETUP.md §4.1), then the core loop, one terminal each
 services/run_stt.sh                                   # :8001 STT
-services/.venv/bin/python services/vieneu_server.py   # :8002 TTS
 conda run -n xiaozhi python xiaozhi-esp32-server/main/xiaozhi-server/app.py  # :8000 and :8003
 ```
 
@@ -140,8 +140,8 @@ clone location and under launchd.
 | search | 8012 | `run_search.sh` | DuckDuckGo, for `web_search`. |
 | lunar calendar | 8013 | `run_lunar.sh` | Today's lunar date, computed locally. `GET /lunar?format=text` returns a sentence ready to speak. |
 | news bulletin | 8014 | `run_news.sh` | The `get_news_bulletin` tool. Needs `ffmpeg` and an OpenAI-compatible LLM set in `NEWS_LLM_BASE_URL`, `NEWS_LLM_MODEL` and `NEWS_LLM_API_KEY`. Saying only "đọc bản tin" or "nghe bản tin" runs it with no LLM turn first (`intentHandler.check_direct_news`). |
-| VieNeu "Trúc Ly Nam" | 8015 | `run_vieneu_trucly.sh` | The default voice. `:8002` forwards requests for it here, and speaks in its own default voice if this one is down. |
-| pytube | 114 | `run_pytube.sh` | YouTube audio for `play_youtube`, `play_music_room` and the `pytube_player` component. Needs `ffmpeg`, Deno, and `app_pytube_requirement.txt` in the conda `base` env. |
+| VieNeu | 8002, 8004, 8015 | in vieneu-server | Speech, film narration, and the "Trúc Ly Nam" voice that `:8002` forwards to. |
+| HA Youtube server | 114 | in HA-Youtube | YouTube audio for `play_youtube` and `play_music_room`. |
 | log viewer | 8009 | `run_logweb.sh` | Tails every service's log in the browser. |
 | r1-watchdog | none | `run_r1watchdog.sh` | Reboots each R1 listed in `R1_IPS` once a night, over ADB. |
 
@@ -149,34 +149,14 @@ clone location and under launchd.
 
 ## Home Assistant components
 
-Two custom components live in `services/ha/custom_components/`.
+Both live in their own repositories and install from HACS.
 
-- **`r1_player`** is `media_player.r1_direct`, the R1 as a Home Assistant speaker. It drives the
-  standalone player in the xiaozhi-android app (`/api/mp3/*` on port 8088, xiaozhi-android 1.5.0 or
-  later). A clip stored on Home Assistant, such as a TTS announcement, is pushed in the request body,
-  because the R1's link to the Home Assistant host resets during audio transfers.
-- **`pytube_player`** gives each speaker a `media_player.pytube_*` entity that plays a YouTube
-  playlist on it through the pytube service. It also serves the `custom:pytube-player-card`
-  dashboard card. Its [README](services/ha/custom_components/pytube_player/README.md) covers the
-  card, the queue and the scripts that start it.
-
-```yaml
-media_player:
-  - platform: r1_player
-    name: R1 Direct
-    host: <r1-ip>
-  - platform: pytube_player
-    name: Pytube R1
-    target: media_player.r1_direct
-  - platform: pytube_player
-    name: Pytube Kitchen
-    target: media_player.kitchen_audio
-```
-
-`services/ha/deploy_pytube_player.sh` copies `pytube_player` to Home Assistant's `/config` over
-Samba and runs the config check. `r1_player` is copied the same way by hand. Restart Home Assistant
-to load a new version of either. The tests in `services/ha/tests` run with
-`pytest-homeassistant-custom-component`.
+- **`r1_player`**, in [xiaozhi-android](https://github.com/kuteo-git/xiaozhi-android/tree/main/custom_components/r1_player),
+  is `media_player.r1_direct`: the R1 as a Home Assistant speaker, driving the player in the
+  xiaozhi-android app.
+- **`pytube_player`**, in [HA Youtube](https://github.com/kuteo-git/HA-Youtube), gives each speaker a `media_player.pytube_*` entity that plays
+  YouTube playlists on it, keeps the household's playlists, and serves the dashboard card. Its
+  server runs on this machine on `:114`.
 
 ---
 
@@ -279,10 +259,8 @@ robot-esp32/
 ├─ docs/                         design notes and plans
 ├─ services/                     this project's own services
 │  ├─ stt_server.py              STT :8001
-│  ├─ vieneu_server.py           TTS :8002 (and :8015 for Trúc Ly Nam)
 │  ├─ speech_rate.py             drops transcripts longer than their voice
-│  ├─ weather_server.py, lunar_server.py, news_server.py, pytube_api.py, ...
-│  ├─ ha/                        Home Assistant components, deploy script and tests
+│  ├─ weather_server.py, lunar_server.py, news_server.py, ...
 │  ├─ tests/                     tests for the services
 │  └─ requirements*.txt          dependencies per environment
 └─ xiaozhi-esp32-server/         vendored upstream server (see below)

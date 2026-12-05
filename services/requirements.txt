@@ -1,6 +1,7 @@
 # Generated: services/.venv (Python 3.12, macOS) — pip freeze
-# Shared venv for: vieneu_server.py, weather, power-outage,
-# search, pytube, r1_watchdog. Install: pip install -r services/requirements.txt
+# Shared venv for: weather, power-outage, search, r1_watchdog, and wakeword_training (which
+# imports vieneu). Install: pip install -r services/requirements.txt
+# The TTS server is kuteo-git/vieneu-server, with its own venv.
 accelerate==1.14.0
 aioconsole==0.8.2
 aiohappyeyeballs==2.6.2

@@ -178,7 +178,7 @@ mcp_device_exclude_tools:
 plugins:
   # The robot's own copy of the songs it plays (play_youtube), kept to the newest 60 per folder.
   # Not under tmp/: the TTS layer deletes every file it has played from there.
-  # pytube is reached only over HTTP (PYTUBE_BASE_URL, default http://127.0.0.1:114).
+  # The HA Youtube server is reached only over HTTP (PYTUBE_BASE_URL, default http://127.0.0.1:114).
   play_youtube:
     cache_dir: "music_cache"
   get_news_vietnam:

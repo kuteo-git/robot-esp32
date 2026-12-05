@@ -12,14 +12,19 @@ if TYPE_CHECKING:
 TAG = __name__
 logger = setup_logging()
 
-# These music speakers run through the pytube player (pyscript), NOT the native transport.
-# Play/pause/next-track/shuffle controls must call the pyscript.pytube_* service with
-# data {entity_id: <the real speaker>} instead of media_player.media_*.
-PYTUBE_PLAYERS = {
-    "media_player.kitchen_audio",
-    "media_player.googlehome9050",
-    "media_player.nestmini4190",
-}
+# Music on a speaker is played by its HA Youtube player (media_player.pytube_*, `target` naming the
+# speaker), which keeps the queue: pausing the speaker itself would read as the song ending, and
+# "next" would mean nothing to it. Transport commands go to that player instead.
+TRANSPORT = {"pause", "continue", "next_track", "previous_track", "shuffle_toggle"}
+QUEUE_PLAYER_PREFIX = "media_player.pytube_"
+
+
+def _queue_player(base_url, headers, speaker):
+    """The HA Youtube player whose target is `speaker`, as its state dict, or None."""
+    response = requests.get(f"{base_url}/api/states", headers=headers, timeout=5)
+    response.raise_for_status()
+    return next((s for s in response.json() if s["entity_id"].startswith(QUEUE_PLAYER_PREFIX)
+                 and s.get("attributes", {}).get("target") == speaker), None)
 
 # Pool of "sassy" confirmation lines — when a control action SUCCEEDS, speak a random one straight
 # away (Action.RESPONSE) instead of calling the LLM a second time to phrase it -> saves ~4s/command
@@ -205,9 +210,13 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
     action = ""
     arg = ""
     value = ""
-    # domain used to call the service (defaults to the entity's domain; pytube switches it to "pyscript")
     service_domain = domain
-    is_pytube = domain == "media_player" and entity_id in PYTUBE_PLAYERS
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    queue = None
+    if domain == "media_player" and state["type"] in TRANSPORT:
+        queue = _queue_player(base_url, headers, entity_id)
+        if queue is not None:
+            entity_id = queue["entity_id"]
     if state["type"] == "turn_on":
         description = "đã bật thiết bị"
         if domain == "cover":
@@ -270,9 +279,7 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
     elif state["type"] == "pause":
         description = "đã tạm dừng"
         action = state["type"]
-        if is_pytube:
-            service_domain, action = "pyscript", "pytube_pause"
-        elif domain == "media_player":
+        if domain == "media_player":
             action = "media_pause"
         if domain == "cover":
             action = "stop_cover"
@@ -280,31 +287,21 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
             action = "pause"
     elif state["type"] == "continue":
         description = "đã phát tiếp"
-        if is_pytube:
-            service_domain, action = "pyscript", "pytube_resume"
-        elif domain == "media_player":
+        if domain == "media_player":
             action = "media_play"
         if domain == "vacuum":
             action = "start"
     elif state["type"] == "next_track":
         description = "đã chuyển sang bài tiếp theo"
-        if is_pytube:
-            service_domain, action = "pyscript", "pytube_next_song"
-        else:
-            action = "media_next_track"
+        action = "media_next_track"
     elif state["type"] == "previous_track":
-        if is_pytube:
-            return (False, "Loa này không tua lại bài trước được, chỉ chuyển bài tiếp thôi.")
         description = "đã quay lại bài trước"
         action = "media_previous_track"
     elif state["type"] == "shuffle_toggle":
         description = "đã đổi chế độ trộn bài"
-        if is_pytube:
-            service_domain, action = "pyscript", "pytube_shuffle_toggle"
-        else:
-            action = "shuffle_set"
-            arg = "shuffle"
-            value = True
+        action = "shuffle_set"
+        arg = "shuffle"
+        value = not queue["attributes"].get("shuffle", False) if queue else True
     elif state["type"] == "fan_speed_up":
         description = "đã tăng tốc quạt"
         action = "increase_speed"
@@ -350,7 +347,6 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
     else:
         data = {"entity_id": entity_id, arg: value}
     url = f"{base_url}/api/services/{service_domain}/{action}"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     response = requests.post(url, headers=headers, json=data, timeout=5)  # 5-second timeout
     logger.bind(tag=TAG).info(
         f"Set state:{description},url:{url},return_code:{response.status_code}"

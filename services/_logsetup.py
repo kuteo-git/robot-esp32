@@ -52,27 +52,3 @@ def install_request_logging(app, service: str, log=None):
         return response
 
     return log
-
-
-def install_flask_request_logging(app, service: str, log=None):
-    """Flask equivalent of install_request_logging, for services on Flask (pytube_api.py)."""
-    from flask import request, g
-
-    log = log or make_logger(service)
-
-    @app.before_request
-    def _start_timer():
-        g._log_start = time.perf_counter()
-
-    @app.after_request
-    def _log_request(response):
-        dur_ms = (time.perf_counter() - getattr(g, "_log_start", time.perf_counter())) * 1000
-        path = request.path
-        if request.query_string:
-            path += "?" + request.query_string.decode("utf-8", "replace")
-        status = response.status_code
-        level = "ERROR" if status >= 500 else "WARN" if status >= 400 else "INFO"
-        log(f"{request.method} {path} -> {status} ({dur_ms:.0f}ms)", level=level)
-        return response
-
-    return log

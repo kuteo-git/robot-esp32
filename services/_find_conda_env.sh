@@ -6,7 +6,6 @@
 # Override: set CONDA_BASE_DIR to your conda installation root if it's not in the common spots below.
 # A repo-local venv services/.venv-<name> wins over conda (no conda needed at all):
 #   uv venv --python 3.10 services/.venv-xiaozhi   # core server + helper services
-#   uv venv --python 3.12 services/.venv-pytube    # pytube_api.py
 set -e
 ENV_NAME="$1"
 

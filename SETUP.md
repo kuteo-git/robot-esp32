@@ -18,7 +18,7 @@ xiaozhi-server (Python, core/websocket_server.py)
    ├─ VAD   : SileroVAD (local, ONNX)          — cuts speech segments
    ├─ ASR   : ChunkFormer RNN-T (local, CPU)    → services/stt_server.py :8001
    ├─ LLM   : client-supplied (R1/Android BYO model, §5.1) or any OpenAI-compatible provider or Ollama
-   ├─ TTS   : VieNeu-TTS (local)                → services/vieneu_server.py :8002
+   ├─ TTS   : VieNeu-TTS (local)                → vieneu-server :8002
    └─ Intent: function_call → Home Assistant (optional) / weather / news / music plugins
    │  HTTP :8003 (OTA + vision)
    ▼
@@ -36,9 +36,9 @@ Three processes make up the minimum working system: `stt_server.py` (:8001),
 | Requirement | Why | Notes |
 |---|---|---|
 | macOS (Apple Silicon) or Linux | Runs the Python services | Apple Silicon gets GPU acceleration for VieNeu. STT runs on CPU everywhere. |
-| Python 3.12 | `services/` (VieNeu, weather, etc.; STT needs Python 3.14, see §4.2) | Install via `python.org`, `pyenv`, or your OS package manager. |
+| Python 3.12 | `services/` (weather, etc.) and vieneu-server; STT needs Python 3.14, see §4.2 | Install via `python.org`, `pyenv`, or your OS package manager. |
 | Conda (Miniconda/Anaconda) | `xiaozhi-server` itself needs **Python 3.10** specifically (pinned by its `requirements.txt`, notably `torch==2.2.2`) | https://docs.conda.io/en/latest/miniconda.html |
-| `ffmpeg` | Audio decode/encode (Whisper, pytube, TTS pipeline) | `brew install ffmpeg` / `apt install ffmpeg` |
+| `ffmpeg` | Audio decode/encode (Whisper, TTS pipeline, news) | `brew install ffmpeg` / `apt install ffmpeg` |
 | git | Clone this repo + the Silero VAD model repo | |
 | An LLM you can call | The assistant needs *some* LLM behind it | Cheapest path: a Moonshot/Kimi API key (`https://platform.moonshot.ai`). Alternatives: any OpenAI-compatible endpoint, or a local Ollama model (free, offline, but needs a beefy enough machine). |
 
@@ -120,7 +120,8 @@ Another path goes in `STT_MODEL_PATH`.
 
 ### 4.3 VieNeu (TTS)
 
-Also downloads automatically on first request (the `vieneu` pip package pulls its weights from
+The TTS server is its own repository, [kuteo-git/vieneu-server](https://github.com/kuteo-git/vieneu-server): clone it and follow its README (a Python 3.12 venv
+and `pip install -r requirements.txt`). Its model also downloads automatically on first request (the `vieneu` pip package pulls its weights from
 Hugging Face into `~/.cache/huggingface` the first time `Vieneu(...)` is constructed). First TTS
 call will be slow (model download); subsequent calls are fast.
 
@@ -192,8 +193,8 @@ Four separate terminals (or use a process manager once you're past the "does it 
 # Terminal 1 — STT
 services/run_stt.sh
 
-# Terminal 2 — TTS
-services/.venv/bin/python services/vieneu_server.py
+# Terminal 2 — TTS, from your vieneu-server clone
+.venv/bin/python vieneu_server.py
 
 # Terminal 3 — the server itself
 conda activate xiaozhi
@@ -204,7 +205,7 @@ python xiaozhi-esp32-server/main/xiaozhi-server/app.py
 
 - **STT** (`services/stt_server.py`): a Uvicorn startup log ending in
   `Uvicorn running on http://0.0.0.0:8001`.
-- **VieNeu** (`services/vieneu_server.py`): similar, ending in `...on http://0.0.0.0:8002`. First
+- **VieNeu** (`vieneu_server.py` in vieneu-server): similar, ending in `...on http://0.0.0.0:8002`. First
   request will be slow (model load/download).
 - **xiaozhi-server** (`app.py`): after initializing each module (VAD, ASR, LLM, intent, memory —
   each logs `Initialize component: <name> success <ModuleName>`), it prints:
@@ -231,7 +232,7 @@ If all three respond, the core loop is up. Point a xiaozhi-protocol device's OTA
 
 > **Verified**: all three services above were actually started from a clean checkout of this repo
 > (reusing already-downloaded model weights to skip re-downloading multi-GB files) and confirmed
-> healthy — the STT server, `vieneu_server.py` (`"status":"ok"`), and
+> healthy — the STT server, `vieneu_server.py` (`"status":"ok"`, then in this repo), and
 > `xiaozhi-server/app.py` (VAD/ASR/LLM/intent all initialized, OTA endpoint responded 200). The
 > `log_web.py` and `search_server.py` auxiliary services were spot-checked the same way. LLM
 > replies weren't exercised end-to-end in this check (would need a real API key), but the whole
@@ -263,7 +264,7 @@ conda run -n xiaozhi pip install -r xiaozhi-esp32-server/main/xiaozhi-server/req
 | **power-outage** | 8011 | `cd services && conda run -n xiaozhi python power_outage_server.py` | Same — edit location. Data source only covers a specific Vietnamese region (Mekong Delta); not useful outside Vietnam. |
 | **search** (DuckDuckGo) | 8012 | `cd services && conda run -n xiaozhi python search_server.py` | Nothing. |
 | **news bulletin** | 8014 | `cd services && conda run -n xiaozhi python news_server.py` | `NEWS_LLM_BASE_URL`/`NEWS_LLM_MODEL`/`NEWS_LLM_API_KEY` (any OpenAI-compatible endpoint) + `ffmpeg`; optional `NEWS_START_WAV`/`NEWS_END_WAV` stings and `NEWS_GAP_SEC` (0.9s of silence between stories, 0 disables). Produces the full spoken bulletin (`get_news_bulletin`). Saying exactly "đọc bản tin" / "nghe bản tin" (which is also what the daily alarm and the panel's test button send) runs the tool **directly, with no LLM turn in front of it** — see `intentHandler.check_direct_news`. Any longer phrasing still goes through the LLM as normal. |
-| **pytube** (YouTube playback) | 114 | `cd services && conda run -n base python pytube_api.py` | `pip install -r services/app_pytube_requirement.txt` into the `base` env (Flask/pytubefix/yt-dlp), `ffmpeg`, and Deno (yt-dlp needs it to solve YouTube's signature challenge). Downloads cache to `services/pytube_cache/` unless `PYTUBE_CACHE_DIR` says otherwise. The robot copies each song it plays over HTTP into its own `tmp/music` (`plugins.play_youtube.cache_dir`), so the two folders are independent. |
+| **HA Youtube server** (YouTube playback) | 114 | see [kuteo-git/HA-Youtube](https://github.com/kuteo-git/HA-Youtube) | `play_youtube` and `play_music_room` reach it over HTTP (`PYTUBE_BASE_URL`, default `http://127.0.0.1:114`). The robot copies each song it plays into its own `tmp/music` (`plugins.play_youtube.cache_dir`). |
 | **log viewer** | 8009 | `cd services && conda run -n xiaozhi python log_web.py` | Nothing. |
 | **r1-watchdog** | — | `R1_IP=<speaker-ip> cd services && conda run -n xiaozhi python r1_watchdog.py` | Only with a PHICOMM R1. Reboots each speaker in `R1_IPS` once a night over ADB. |
 | **Claude subscription adapter** | 8082 | `cd services/claudehermessubscriptionadapter && .venv/bin/python server.py` | Own venv (`python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`); the `claude` CLI installed and authenticated on `$PATH`. Unrelated to the voice loop — fronts the Anthropic Messages API for other local tools (e.g. Hermes) so their calls bill against a Claude subscription instead of per-token API usage. See its own `README.md`. |
@@ -286,7 +287,6 @@ conda run -n xiaozhi pip install -r xiaozhi-esp32-server/main/xiaozhi-server/req
 | `curl .../health` connection refused | Service not actually running, or wrong port already in use | Check the terminal for a traceback; check `lsof -i :8001` (etc.) for a port clash. |
 | LLM calls fail / empty responses | No valid LLM configured (server-side or client-side) | Either give `selected_module.LLM` a real `api_key`/`base_url` (verify with a plain `curl` first), or have the client send an `llm_config` — see [§5.1](#51-byo-model-from-the-client-no-server-side-llm-key). Check the log for `Per-session client LLM applied` vs `Client llm_config not applied`. |
 | Device connects but robot never "wakes" | Wake word / greeting config mismatch | See the `enable_greeting` / `wakeup_words` comments in `.config.example.yaml` — misconfiguring these is a common trap. |
-| `pytube_api.py` can't download | Missing `ffmpeg`/Deno, or YouTube blocking the request | Confirm `ffmpeg -version` and `deno --version` both work; some videos need `services/cookies.txt` (a yt-dlp cookie export) for age-restricted content — gitignored, generate your own. |
 
 For deeper protocol/architecture questions about the vendored `xiaozhi-server` itself (not this
 repo's customizations), the canonical docs are `xiaozhi-esp32-server/README.md` (Chinese) and
