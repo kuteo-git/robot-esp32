@@ -22,11 +22,11 @@ def mod():
 
 
 def _failing_upstream(mod, calls, delay=0.0):
-    def fake(url, class_):
+    def fake(url):
         calls.append(url)
         time.sleep(delay)
         raise ConnectionError("upstream down")
-    mod.get_text_by_id = fake
+    mod.fetch = fake
 
 
 @pytest.mark.parametrize("path", ["/weather", "/weather/forecast?period=tomorrow"])
@@ -56,13 +56,13 @@ def test_concurrent_requests_share_one_refresh(mod, path):
 
 
 def test_a_success_is_still_served_and_refreshed(mod):
-    mod.get_text_by_id = lambda url, class_: "36.5° Mây cụm Cảm giác như 40.4° Độ ẩm 39% Gió 2.67 km"
+    mod.fetch = lambda url: ("36.5° Mây cụm Cảm giác như 40.4° Độ ẩm 39% Gió 2.67 km", None)
     body = TestClient(mod.app).get("/weather").json()
     assert "Mây cụm" in body["result"], body
 
 
 def test_a_fresh_cache_is_served_without_asking_the_upstream(mod):
-    mod.get_text_by_id = lambda url, class_: "36.5° Mây cụm Cảm giác như 40.4° Độ ẩm 39% Gió 2.67 km"
+    mod.fetch = lambda url: ("36.5° Mây cụm Cảm giác như 40.4° Độ ẩm 39% Gió 2.67 km", None)
     client = TestClient(mod.app)
     client.get("/weather")
     calls = []

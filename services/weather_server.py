@@ -42,80 +42,128 @@ MULTIDAY_REFRESH_SEC = int(os.environ.get("WEATHER_MULTIDAY_REFRESH_SEC", "10800
 log = make_logger("weather")
 
 
-def get_text_by_id(url, class_):
-    """Scrape the page, join the text of all blocks with class_ (mirrors the user's HA-side function)."""
+# thoitiet.vn redesign (2026-11): the old "col-12 col-md-8" / "card-body pb-0 pt-0" wrappers are gone,
+# replaced by nm-* / hn-* panels. Rather than chase fragile class names, scrape the whole page text
+# once and parse it with regex; only the "now" hero is read class-scoped so its natural-language
+# summary sentence comes out clean. Still PLAIN code, no AI.
+HERO_CLASSES = ["nm-hero hn-hero", "hn-now-wrap", "hn-now"]
+
+
+def fetch(url):
+    """Return (full_page_text, soup)."""
     r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
-    return "".join(x.get_text(" ", strip=True) for x in soup.find_all(class_=class_))
+    return soup.get_text(" ", strip=True), soup
 
 
-def parse_weather(txt, hours=HOURS):
-    """Parsed with PLAIN code (no AI). Gets the current conditions + N hourly slots from now onward."""
+def _hero_text(soup):
+    """The "now" panel text, e.g. "31° C Mây cụm Cảm giác như 37° · Thấp/Cao 25° / 32° <summary>"."""
+    for cls in HERO_CLASSES:
+        el = soup.find(class_=cls)
+        if el:
+            t = el.get_text(" ", strip=True)
+            if "Cảm giác" in t:
+                return t
+    return ""
+
+
+def parse_weather(txt, soup=None, hours=HOURS):
+    """Parsed with PLAIN code (no AI). Current conditions + the site's own natural-language outlook,
+    the part-of-day breakdown, and the next N hourly slots."""
     now = datetime.now()
     lines = [f"Thời tiết {LOCATION} — cập nhật {now:%H:%M ngày %d/%m}:"]
+    hero = (_hero_text(soup) if soup is not None else "") or txt
 
-    # Current conditions, raw site text looks like: "36.5° Mây cụm Cảm giác như 40.4° ... Độ ẩm 39% ... Gió 2.67 km"
-    mcur = re.search(r"([\d.]+)°\s*(.+?)\s*Cảm giác như\s*([\d.]+)°", txt)
-    hum = re.search(r"Độ ẩm\s*(\d+)\s*%", txt)
-    wind = re.search(r"Gió\s*([\d.]+)\s*km", txt)
+    # "31° C Mây cụm Cảm giác như 37° · Thấp/Cao 25° / 32°" -> temp, cond, feels-like, low/high.
+    mcur = re.search(
+        r"([\d.]+)°\s*C?\s*(.+?)\s*Cảm giác như\s*([\d.]+)°"
+        r"(?:\s*·\s*Thấp/Cao\s*([\d.]+)°\s*/\s*([\d.]+)°)?",
+        hero,
+    )
+    summary = ""
     if mcur:
-        lines.append(
+        cur = (
             f"Hiện tại: {mcur.group(2).strip()}, {round(float(mcur.group(1)))}°C "
-            f"(cảm giác {round(float(mcur.group(3)))}°), "
-            f"độ ẩm {hum.group(1) if hum else '?'}%, gió {wind.group(1) if wind else '?'} km/h."
+            f"(cảm giác {round(float(mcur.group(3)))}°)"
         )
+        if mcur.group(4):
+            cur += f", thấp/cao {round(float(mcur.group(4)))}°/{round(float(mcur.group(5)))}°"
+        hum = re.search(r"Độ ẩm\s*(\d+)\s*%", txt)
+        wind = re.search(r"Gió\s*([\d.,]+)\s*km/h", txt)
+        if hum:
+            cur += f", độ ẩm {hum.group(1)}%"
+        if wind:
+            cur += f", gió {wind.group(1)} km/h"
+        lines.append(cur + ".")
+        # The site appends a plain-Vietnamese outlook right after the hero numbers -- great MC material.
+        tail = hero[mcur.end():].strip(" ·")
+        summary = re.split(r"\s{2,}|Độ ẩm|Chi tiết", tail)[0].strip()
+    if summary:
+        lines.append("Nhận định: " + summary)
 
-    # Hourly, raw site text looks like: "15:00 40 % Mây cụm 36.4 °C / 40.1 °C"
-    rows = re.findall(
-        r"(\d{1,2}):\d{2}\s+(\d+)\s*%\s+(.+?)\s+([\d.]+)\s*°C\s*/\s*[\d.]+\s*°C", txt
+    # Part-of-day breakdown, e.g. "Chiều · đang diễn ra 12 – 18h 31° Mây cụm 17% Tối 18 – 24h 25–30° Mưa nhẹ 100%"
+    per = re.findall(
+        r"(Sáng|Trưa|Chiều|Tối|Đêm)\s*(?:·[^0-9]*)?\d{1,2}\s*[–-]\s*\d{1,2}h\s+([\d–-]+)°\s+(.+?)\s+(\d+)%",
+        txt,
     )
-    if rows:
-        # Start from the hour slot >= the current hour (the site lists from the next hour onward; auto-detects if offset)
-        out = []
-        seen = set()
-        for hh, rain, cond, temp in rows:
-            if hh in seen:
-                continue
-            seen.add(hh)
-            out.append(f"{int(hh)}h: {cond.strip()}, {round(float(temp))}° (mưa {rain}%)")
-            if len(out) >= hours:
-                break
-        if out:
-            lines.append("Theo giờ: " + "; ".join(out) + ".")
-    return "\n".join(lines)
+    seen_p, pout = set(), []
+    for name, temp, cond, rain in per:
+        if name in seen_p:
+            continue
+        seen_p.add(name)
+        pout.append(f"{name} {temp}° {cond.strip()} (mưa {rain}%)")
+    if pout:
+        lines.append("Theo buổi: " + "; ".join(pout) + ".")
 
-
-def parse_tomorrow(txt):
-    """Parsed with PLAIN code (no AI). Hourly forecast for TOMORROW -- today's page has no future
-    hours at all, hence the separate /ngay-mai fetch. Raw text per slot looks like:
-    "01:00 26.6°C / 26.1°C Mưa nhẹ 89% Wind 3.13 km/giờ ..."."""
-    lines = [f"Thời tiết ngày mai {LOCATION}:"]
-    rows = re.findall(
-        r"(\d{1,2}):\d{2}\s+([\d.]+)°C\s*/\s*([\d.]+)°C\s+(.+?)\s+(\d+)%\s+Wind", txt
-    )
-    out = [
-        f"{int(hh)}h: {cond.strip()}, {round(float(t1))}-{round(float(t2))}° (mưa {rain}%)"
-        for hh, t1, t2, cond, rain in rows
-    ]
+    # Hourly, raw text "Bây giờ 31° 17% 16:00 31° 0% 17:00 31° 0% ..." within the "24 giờ tới" region.
+    i = txt.find("24 giờ tới")
+    j = txt.find("Ngày mai", i) if i >= 0 else -1
+    region = txt[i:j] if i >= 0 and j > i else txt
+    rows = re.findall(r"(\d{1,2}):00\s+([\d]+)°\s+(\d+)%", region)
+    seen, out = set(), []
+    for hh, temp, rain in rows:
+        if hh in seen:
+            continue
+        seen.add(hh)
+        out.append(f"{int(hh)}h {temp}° (mưa {rain}%)")
+        if len(out) >= hours:
+            break
     if out:
         lines.append("Theo giờ: " + "; ".join(out) + ".")
     return "\n".join(lines)
 
 
-def parse_week(txt):
-    """Parsed with PLAIN code (no AI). Per-day summary for the coming week from /7-ngay-toi. Raw
-    text per day looks like: "Hôm nay 26.7°C / 34.8°C Mưa vừa 54% Wind 6.61 km/giờ ..." or
-    "T7 25/07 26.1°C / 35.6°C Mưa cường độ nặng 48% Wind ..." for later days."""
-    lines = [f"Dự báo 7 ngày tới {LOCATION}:"]
-    rows = re.findall(
-        r"((?:Hôm nay)|(?:[A-ZĐ][A-Za-z0-9]*\s+\d{2}/\d{2}))\s+([\d.]+)°C\s*/\s*([\d.]+)°C\s+(.+?)\s+(\d+)%\s+Wind",
+def parse_tomorrow(txt, soup=None):
+    """Parsed with PLAIN code (no AI). Tomorrow's low/high and part-of-day breakdown from /ngay-mai,
+    e.g. "Thấp / Cao 25.2° / 31.8° ... Đêm 00:00 – 06:00 25–26° Mưa nhẹ 100% Sáng 06:00 – 12:00 ..."."""
+    lines = [f"Thời tiết ngày mai {LOCATION}:"]
+    hi = re.search(r"Thấp\s*/\s*Cao\s*([\d.]+)°\s*/\s*([\d.]+)°", txt)
+    if hi:
+        lines.append(f"Thấp/cao {round(float(hi.group(1)))}°/{round(float(hi.group(2)))}°.")
+    per = re.findall(
+        r"(Đêm|Sáng|Trưa|Chiều|Tối)\s+(\d{2}):\d{2}\s*[–-]\s*(\d{2}):\d{2}\s+([\d–-]+)°\s+(.+?)\s+(\d+)%",
         txt,
     )
-    out = [
-        f"{day}: {cond.strip()}, {round(float(t1))}-{round(float(t2))}° (mưa {rain}%)"
-        for day, t1, t2, cond, rain in rows
-    ]
+    pout = [f"{n} {t}° {c.strip()} (mưa {r}%)" for n, _a, _b, t, c, r in per]
+    if pout:
+        lines.append("Theo buổi: " + "; ".join(pout) + ".")
+    return "\n".join(lines)
+
+
+def parse_week(txt, soup=None):
+    """Parsed with PLAIN code (no AI). Per-day high/low/rain for the coming week from /7-ngay-toi,
+    raw text "Hôm nay 24/11 33° 25° 100% Ngày mai 25/11 31° 25° 100% T5 26/11 33° 24° 100% ..."."""
+    lines = [f"Dự báo 7 ngày tới {LOCATION}:"]
+    rows = re.findall(
+        r"(Hôm nay|Ngày mai|T[2-7]|CN)\s+(\d{2}/\d{2})\s+([\d]+)°\s+([\d]+)°\s+(\d+)%", txt
+    )
+    seen, out = set(), []
+    for day, dt, hi, lo, rain in rows:
+        if dt in seen:
+            continue
+        seen.add(dt)
+        out.append(f"{day} {dt}: {lo}–{hi}° (mưa {rain}%)")
     if out:
         lines.append("; ".join(out) + ".")
     return "\n".join(lines)
@@ -139,10 +187,12 @@ MULTIDAY_SOURCES = {
 
 def refresh():
     try:
-        txt = get_text_by_id(URL, CLASS)
+        txt, soup = fetch(URL)
         if not txt.strip():
             raise ValueError("trang trả về rỗng (parse class lỗi)")
-        result = parse_weather(txt)
+        result = parse_weather(txt, soup)
+        if "Hiện tại" not in result:
+            raise ValueError("không đọc được điều kiện hiện tại (layout trang đổi?)")
         with _lock:
             _cache.update(result=result, updated=time.time(), ok=True)
         log(f"refresh OK -> dữ liệu mới:\n{result}")
@@ -155,10 +205,10 @@ def refresh():
 def refresh_multiday(period):
     url, parser = MULTIDAY_SOURCES[period]
     try:
-        txt = get_text_by_id(url, MULTIDAY_CLASS)
+        txt, soup = fetch(url)
         if not txt.strip():
             raise ValueError("trang trả về rỗng (parse class lỗi)")
-        result = parser(txt)
+        result = parser(txt, soup)
         with _multiday_lock:
             _multiday_cache[period].update(result=result, updated=time.time(), ok=True)
         log(f"refresh {period} OK -> dữ liệu mới:\n{result}")
