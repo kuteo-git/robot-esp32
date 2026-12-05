@@ -6,8 +6,8 @@ device that speaks the [xiaozhi](https://github.com/78/xiaozhi-esp32) protocol. 
 and text-to-speech run on the Mac. The language model comes from the client, or from an
 OpenAI-compatible endpoint or Ollama that the server is pointed at.
 
-The repository also holds two Home Assistant components that play YouTube playlists on the
-household's speakers, the R1 included.
+Music, text to speech and the R1's app live in their own repositories; the table under
+[Related repositories](#related-repositories) says which you need.
 
 > New here? [`SETUP.md`](SETUP.md) is the full install guide, run from a clean checkout. This README
 > is the overview. [`services/README.md`](services/README.md) lists every service with its port,
@@ -146,6 +146,14 @@ clone location and under launchd.
 | r1-watchdog | none | `run_r1watchdog.sh` | Reboots each R1 listed in `R1_IPS` once a night, over ADB. |
 
 ---
+
+## Related repositories
+
+| Repository | What it is | Needed here? |
+|---|---|---|
+| [vieneu-server](https://github.com/kuteo-git/vieneu-server) | Vietnamese text to speech on `:8002`, the voice of every reply | Yes. [`SETUP.md`](SETUP.md) §4.3 installs it |
+| [xiaozhi-android](https://github.com/kuteo-git/xiaozhi-android) | The app for a PHICOMM R1 speaker, the device this server talks to | Only for an R1. Any other xiaozhi-protocol device works without it |
+| [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) | YouTube playlists on Home Assistant speakers: a server on `:114`, an integration and a dashboard card | Only for music by voice ("mở nhạc bolero") |
 
 ## Home Assistant components
 
