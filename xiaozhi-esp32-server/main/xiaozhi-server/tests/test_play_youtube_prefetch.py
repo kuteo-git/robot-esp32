@@ -31,7 +31,7 @@ def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=(
     rec = {"fetched": [], "played": [], "queued_at": [], "ended_at": [], "probe_on_loop": []}
     failing = set(fail_once)
     names = ("_download", "_download_url", "_related", "_mp3_duration", "_trim_mp3", "_wait_song",
-             "_wait_qa_done", "_interrupt_device_audio", "_pytube_cache_dir", "_push_queue",
+             "_wait_qa_done", "_interrupt_device_audio", "_music_cache_dir", "_push_queue",
              "_queue_file")
     saved = {n: getattr(play_youtube, n) for n in names}
     n = {"songs": 0}
@@ -75,7 +75,7 @@ def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=(
     play_youtube._wait_song = _wait_song
     play_youtube._wait_qa_done = _resume
     play_youtube._interrupt_device_audio = _nothing
-    play_youtube._pytube_cache_dir = lambda conn: "/tmp"
+    play_youtube._music_cache_dir = lambda conn: "/tmp"
     play_youtube._push_queue = _nothing
     play_youtube._queue_file = _queue_file
     conn = FakeConn(intent_type="function_call")

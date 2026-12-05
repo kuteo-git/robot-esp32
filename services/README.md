@@ -70,4 +70,4 @@ needing `conda` on `PATH` (override with `CONDA_BASE_DIR` if your install is in 
 - `services/.venv/` — the virtualenv.
 - `services/models/` — downloaded/converted ML models (e.g. PhoWhisper MLX).
 - `services/cookies.txt` — a yt-dlp cookie jar (for age-restricted content).
-- `services/pytube_cache/` — downloaded audio cache, default location. Override with `plugins.pytube.cache_dir` in `data/.config.yaml` (read by both `pytube_api.py` and the `play_youtube` plugin — they must agree on the same path, or downloads will succeed but the robot will report them as failed).
+- `services/pytube_cache/` — downloaded audio cache, default location. Override with `PYTUBE_CACHE_DIR`. Nothing else reads this folder: the `play_youtube` plugin fetches each mp3 over HTTP (`/v3/mp3/<id>`).

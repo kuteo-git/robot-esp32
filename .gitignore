@@ -61,3 +61,6 @@ xiaozhi-esp32-server/main/xiaozhi-server/data/news_schedule/
 # Git worktrees for isolated agent workspaces
 .worktrees/
 .superpowers/
+
+# The robot's own copy of the songs it plays (plugins.play_youtube.cache_dir)
+xiaozhi-esp32-server/main/xiaozhi-server/music_cache/

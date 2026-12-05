@@ -331,8 +331,8 @@ def test_play_youtube_error_closes_turn():
 
     orig_download = play_youtube._download
     orig_search = play_youtube._search
-    orig_pytube_cache_dir = play_youtube._pytube_cache_dir
-    play_youtube._pytube_cache_dir = lambda conn: "/tmp"
+    orig_music_cache_dir = play_youtube._music_cache_dir
+    play_youtube._music_cache_dir = lambda conn: "/tmp"
 
     def _raising_download(video_id, cache_dir):
         raise RuntimeError("download boom")
@@ -351,7 +351,7 @@ def test_play_youtube_error_closes_turn():
             pass
     finally:
         play_youtube._download = orig_download
-        play_youtube._pytube_cache_dir = orig_pytube_cache_dir
+        play_youtube._music_cache_dir = orig_music_cache_dir
 
     dtos = _drain_through_send_audio_handle(conn)
     lasts = [d for d in dtos if d.sentence_type == SentenceType.LAST]
@@ -545,14 +545,14 @@ def _run_youtube_queue(wait_results, intent_type="function_call"):
     from plugins_func.functions import play_youtube
 
     conn = FakeConn(intent_type=intent_type)
-    orig_cache_dir = play_youtube._pytube_cache_dir
-    play_youtube._pytube_cache_dir = lambda conn: "/tmp"
+    orig_cache_dir = play_youtube._music_cache_dir
+    play_youtube._music_cache_dir = lambda conn: "/tmp"
     restore = _stub_youtube(play_youtube, wait_results=wait_results)
     try:
         asyncio.run(play_youtube._play_queue(conn, [{"video_id": "abc123", "title": "Test Song"}]))
     finally:
         restore()
-        play_youtube._pytube_cache_dir = orig_cache_dir
+        play_youtube._music_cache_dir = orig_cache_dir
     return conn
 
 

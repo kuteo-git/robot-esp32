@@ -28,7 +28,7 @@ def _run(songs, during):
     in order, and every queue pushed to the panel."""
     fetched, pushed, plays = [], [], {"n": 0}
     names = ("_download", "_download_url", "_related", "_mp3_duration", "_trim_mp3", "_wait_song",
-             "_interrupt_device_audio", "_pytube_cache_dir", "_push_queue")
+             "_interrupt_device_audio", "_music_cache_dir", "_push_queue")
     saved = {n: getattr(play_youtube, n) for n in names}
 
     def _download(video_id, cache_dir):
@@ -55,7 +55,7 @@ def _run(songs, during):
     play_youtube._trim_mp3 = lambda path, start: path
     play_youtube._wait_song = _wait_song
     play_youtube._interrupt_device_audio = _nothing
-    play_youtube._pytube_cache_dir = lambda conn: "/tmp"
+    play_youtube._music_cache_dir = lambda conn: "/tmp"
     play_youtube._push_queue = _push
     saved_qa = play_youtube._wait_qa_done
     play_youtube._wait_qa_done = _wait_qa_done

@@ -131,7 +131,7 @@ def _run_queue(songs):
     fetchers ran, whether related songs were asked for, and what got trimmed."""
     seen = {"download": [], "download_url": [], "related": 0, "trim": []}
     names = ("_download", "_download_url", "_related", "_mp3_duration", "_trim_mp3", "_wait_song",
-             "_interrupt_device_audio", "_pytube_cache_dir")
+             "_interrupt_device_audio", "_music_cache_dir")
     saved = {n: getattr(play_youtube, n) for n in names}
 
     def _download(video_id, cache_dir):
@@ -163,7 +163,7 @@ def _run_queue(songs):
     play_youtube._trim_mp3 = _trim
     play_youtube._wait_song = _wait_song
     play_youtube._interrupt_device_audio = _interrupt
-    play_youtube._pytube_cache_dir = lambda conn: "/tmp"
+    play_youtube._music_cache_dir = lambda conn: "/tmp"
     conn = FakeConn(intent_type="function_call")
     try:
         asyncio.run(play_youtube._play_queue(conn, songs))

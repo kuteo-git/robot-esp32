@@ -176,11 +176,11 @@ mcp_device_exclude_tools:
 
 # ---------- Plugin Home Assistant ----------
 plugins:
-  # Cache directory for pytube_api.py (services/pytube_api.py, port 114) downloads. Must match
-  # FOLDER_PATH in any cache-cleanup script you set up alongside it. Defaults to
-  # services/pytube_cache/ if omitted.
-  pytube:
-    cache_dir: "services/pytube_cache"
+  # The robot's own copy of the songs it plays (play_youtube), kept to the newest 60 per folder.
+  # Not under tmp/: the TTS layer deletes every file it has played from there.
+  # pytube is reached only over HTTP (PYTUBE_BASE_URL, default http://127.0.0.1:114).
+  play_youtube:
+    cache_dir: "music_cache"
   get_news_vietnam:
     news_count: 5
     tech_feeds:

@@ -6,7 +6,6 @@ import uuid
 import asyncio
 import inspect
 import subprocess
-import tempfile
 import requests
 from plugins_func.register import register_function, ToolType, ActionResponse, Action
 from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType, ContentType
@@ -25,6 +24,7 @@ RELATED_COUNT = int(os.environ.get("YT_RELATED_COUNT", "8"))       # batch size 
 MAX_SONGS = int(os.environ.get("YT_MAX_SONGS", "100"))            # cap on total songs per playlist (then stop)
 DEFAULT_DUR = int(os.environ.get("YT_DEFAULT_DUR", "210"))         # fallback song length (seconds) if it can't be measured
 QA_IDLE = int(os.environ.get("YT_QA_IDLE", "5"))                   # seconds of SILENCE (after answering) before resuming music
+CACHED_SONGS = int(os.environ.get("YT_CACHED_SONGS", "60"))      # mp3s kept per cache folder (youtube/, mytube/)
 
 play_youtube_function_desc = {
     "type": "function",
@@ -75,11 +75,23 @@ def _search(query, limit=3):
         return []
 
 
-def _pytube_cache_dir(conn):
-    """cache_dir is read from data/.config.yaml (plugins.pytube.cache_dir) — MUST match
-    services/pytube_api.py (reads the same key) so the glob finds where pytube_api actually saves files."""
-    cfg = conn.config.get("plugins", {}).get("pytube", {}) or {}
-    return cfg.get("cache_dir") or os.environ.get("PYTUBE_DIR", "")
+def _music_cache_dir(conn):
+    """This server's own copy of the songs it plays (plugins.play_youtube.cache_dir), apart from
+    pytube's cache: pytube is reached only over HTTP, so it may move or run on another machine.
+    Never under tmp/: the TTS layer deletes every file it has played from there."""
+    cfg = conn.config.get("plugins", {}).get("play_youtube", {}) or {}
+    return cfg.get("cache_dir") or "music_cache"
+
+
+def _keep_newest(folder, keep=CACHED_SONGS):
+    """Delete all but the `keep` most recent mp3s in `folder`. The songs playing and fetched ahead
+    are the newest, so they stay."""
+    songs = sorted(glob.glob(os.path.join(folder, "*.mp3")), key=os.path.getmtime, reverse=True)
+    for old in songs[keep:]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
 
 
 class YouTubeRefused(Exception):
@@ -87,7 +99,13 @@ class YouTubeRefused(Exception):
 
 
 def _download(video_id, cache_dir):
-    """Trigger the download (if not cached yet) then return the local mp3 path, or None."""
+    """The song's local mp3, or None: have pytube download it (/v3/video), then copy the mp3 it
+    serves (/v3/mp3) into this server's cache."""
+    folder = os.path.join(cache_dir, "youtube")
+    final = os.path.join(folder, f"{video_id}.mp3")
+    if os.path.exists(final):
+        os.utime(final)
+        return final
     try:
         r = requests.get(f"{PYTUBE}/v3/video/{video_id}", params={"device": PYTUBE_DEVICE}, timeout=120)
         if r.status_code == 503 and (r.json() or {}).get("bot_check"):
@@ -96,8 +114,27 @@ def _download(video_id, cache_dir):
         raise
     except Exception as e:
         logger.bind(tag=TAG).warning(f"trigger download {video_id}: {e}")
-    matches = glob.glob(os.path.join(cache_dir, f"*_{video_id}.mp3"))
-    return matches[0] if matches and os.path.exists(matches[0]) else None
+    # Unique per call: two sessions fetching the same song at once must not write one file.
+    part = os.path.join(folder, f"{video_id}.{uuid.uuid4().hex}.part")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with requests.get(f"{PYTUBE}/v3/mp3/{video_id}", params={"device": PYTUBE_DEVICE},
+                          stream=True, timeout=(5, 60)) as r:
+            if r.status_code != 200:
+                logger.bind(tag=TAG).warning(f"mp3 {video_id}: HTTP {r.status_code}")
+                return None
+            with open(part, "wb") as f:
+                for chunk in r.iter_content(chunk_size=256 * 1024):
+                    f.write(chunk)
+        os.replace(part, final)
+    except Exception as e:
+        logger.bind(tag=TAG).warning(f"copy mp3 {video_id}: {e}")
+        return None
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    _keep_newest(folder)
+    return final
 
 
 def _download_url(song, cache_dir):
@@ -106,7 +143,7 @@ def _download_url(song, cache_dir):
     `*_{id}.mp3` glob of _download never looks into. Returns the mp3 path, or None on any failure
     (the caller already skips a song that failed to download)."""
     vid = song.get("video_id")
-    folder = os.path.join(cache_dir or tempfile.gettempdir(), "mytube")
+    folder = os.path.join(cache_dir, "mytube")
     final = os.path.join(folder, f"{vid}.mp3")
     if os.path.exists(final):
         return final
@@ -125,6 +162,7 @@ def _download_url(song, cache_dir):
             check=True, capture_output=True, timeout=300,
         )
         os.replace(mp3, final)
+        _keep_newest(folder)
         return final
     except Exception as e:
         logger.bind(tag=TAG).warning(f"mytube download {vid}: {e}")
@@ -454,7 +492,7 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
             # sendAudioHandle -- the song downloads and reports "playing" while nothing comes out of the
             # speaker. Starting a playlist is explicit user intent: the previous turn is over.
             conn.client_abort = False
-            cache_dir = _pytube_cache_dir(conn)
+            cache_dir = _music_cache_dir(conn)
 
             # `playlist` is what the panel DISPLAYS -- the full list, which never shrinks as songs are
             # consumed, so tapping the 3rd song doesn't make the first two disappear from the list.
