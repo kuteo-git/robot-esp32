@@ -140,7 +140,7 @@ clone location and under launchd.
 | search | 8012 | `run_search.sh` | DuckDuckGo, for `web_search`. |
 | lunar calendar | 8013 | `run_lunar.sh` | Today's lunar date, computed locally. `GET /lunar?format=text` returns a sentence ready to speak. |
 | news bulletin | 8014 | `run_news.sh` | The `get_news_bulletin` tool. Needs `ffmpeg` and an OpenAI-compatible LLM set in `NEWS_LLM_BASE_URL`, `NEWS_LLM_MODEL` and `NEWS_LLM_API_KEY`. Saying only "đọc bản tin" or "nghe bản tin" runs it with no LLM turn first (`intentHandler.check_direct_news`). |
-| VieNeu | 8002, 8004, 8015 | in vieneu-server | Speech, film narration, and the "Trúc Ly Nam" voice that `:8002` forwards to. |
+| VieNeu | 8002 | in vieneu-server | Speech for replies, Home Assistant and film narration, in the "Trúc Ly Nam" voice by default. |
 | HA Youtube server | 114 | in HA-Youtube | YouTube audio for `play_youtube` and `play_music_room`. |
 | log viewer | 8009 | `run_logweb.sh` | Tails every service's log in the browser. |
 | r1-watchdog | none | `run_r1watchdog.sh` | Reboots each R1 listed in `R1_IPS` once a night, over ADB. |
