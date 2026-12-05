@@ -14,11 +14,12 @@ logger = setup_logging()
 
 PYTUBE_BASE = os.environ.get("PYTUBE_BASE_URL", "http://127.0.0.1:114")
 
-# room -> (input_text entity holding the playlist URL, that room's playback script)
+# room -> (the room's speaker, its name when spoken). HA's script.play_music_playlist plays a
+# playlist on a speaker through that speaker's media_player.pytube_* (HA Youtube).
 ROOM_MAP = {
-    "bep": ("input_text.playlist_tmp", "script.kit_play_tmp", "phòng khách ngoài"),
-    "me": ("input_text.playlist_tmp", "script.bed_play_tmp", "phòng mẹ"),
-    "luom": ("input_text.playlist_luom_tmp", "script.bed_luom_tmp", "phòng Lượm"),
+    "bep": ("media_player.kitchen_audio", "phòng khách ngoài"),
+    "me": ("media_player.googlehome9050", "phòng mẹ"),
+    "luom": ("media_player.nestmini4190", "phòng Lượm"),
 }
 
 play_music_room_function_desc = {
@@ -52,7 +53,7 @@ play_music_room_function_desc = {
 
 
 def _do_play(conn, query, room):
-    it, script, _ = ROOM_MAP[room]
+    speaker, _ = ROOM_MAP[room]
     ha = initialize_hass_handler(conn)
     base, key = ha.get("base_url"), ha.get("api_key")
     if not base or not key:
@@ -65,14 +66,11 @@ def _do_play(conn, query, room):
     if not url:
         logger.bind(tag=TAG).warning(f"không tìm ra playlist cho: {query}")
         return
+    # 2) play it on the room's speaker, in YouTube's order: the song or singer asked for comes first
     h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    # 2) set the URL into the room's input_text
-    requests.post(f"{base}/api/services/input_text/set_value", headers=h,
-                  json={"entity_id": it, "value": url}, timeout=8).raise_for_status()
-    # 3) run the room's playback script
-    requests.post(f"{base}/api/services/script/turn_on", headers=h,
-                  json={"entity_id": script}, timeout=10).raise_for_status()
-    logger.bind(tag=TAG).info(f"play_music_room: {query} -> {room} ({script}) url={url}")
+    requests.post(f"{base}/api/services/script/play_music_playlist", headers=h,
+                  json={"player": speaker, "playlist": url, "shuffle": False}, timeout=10).raise_for_status()
+    logger.bind(tag=TAG).info(f"play_music_room: {query} -> {room} ({speaker}) url={url}")
 
 
 @register_function("play_music_room", play_music_room_function_desc, ToolType.SYSTEM_CTL)
@@ -81,7 +79,7 @@ def play_music_room(conn, query: str, room: str):
         if room not in ROOM_MAP:
             return ActionResponse(action=Action.RESPONSE, result="?",
                                   response="Phòng nào vậy mày? Bếp, phòng mẹ hay phòng Lượm?")
-        roomname = ROOM_MAP[room][2]
+        roomname = ROOM_MAP[room][1]
         if not conn.loop.is_running():
             return ActionResponse(action=Action.RESPONSE, result="busy", response="Khoan chút nha mày.")
         # run in the background (blocking HTTP calls) so it doesn't block the event loop
