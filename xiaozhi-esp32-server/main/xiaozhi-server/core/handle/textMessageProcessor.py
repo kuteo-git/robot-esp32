@@ -7,6 +7,19 @@ from core.handle.textMessageHandlerRegistry import TextMessageHandlerRegistry
 
 TAG = __name__
 
+# A device's hello carries its HA token and its LLM key; the log keeps everything else.
+SECRET_KEYS = {"api_key", "apikey", "token", "access_token", "refresh_token", "password", "secret",
+               "authorization"}
+
+
+def redacted(value):
+    """A copy of a parsed message, fit for the log: every secret field's value replaced."""
+    if isinstance(value, dict):
+        return {k: "***" if str(k).lower() in SECRET_KEYS and v else redacted(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redacted(v) for v in value]
+    return value
+
 
 class TextMessageProcessor:
     """消息处理器主类"""
@@ -24,15 +37,15 @@ class TextMessageProcessor:
             if isinstance(msg_json, dict):
                 message_type = msg_json.get("type")
 
-                # 记录日志
-                conn.logger.bind(tag=TAG).info(f"Received {message_type} message: {message}")
+                logged = json.dumps(redacted(msg_json), ensure_ascii=False)
+                conn.logger.bind(tag=TAG).info(f"Received {message_type} message: {logged}")
 
                 # 获取并执行处理器
                 handler = self.registry.get_handler(message_type)
                 if handler:
                     await handler.handle(conn, msg_json)
                 else:
-                    conn.logger.bind(tag=TAG).error(f"Received unknown message type: {message}")
+                    conn.logger.bind(tag=TAG).error(f"Received unknown message type: {logged}")
             # 处理纯数字消息
             elif isinstance(msg_json, int):
                 conn.logger.bind(tag=TAG).info(f"Received text message: {message}")
