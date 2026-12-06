@@ -1,6 +1,7 @@
 import json
 import uuid
 import asyncio
+import unicodedata
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -55,16 +56,23 @@ async def handle_user_intent(conn: "ConnectionHandler", text):
     return await process_intent_result(conn, intent_result, text)
 
 
+def _command_key(text):
+    """Case, punctuation, spacing and Unicode composition do not change a command:
+    Whisper writes "Tạm biệt!", the config may say "tạm biệt" or "tạmbiệt"."""
+    return "".join(
+        c for c in unicodedata.normalize("NFC", text or "").lower()
+        if not (c.isspace() or unicodedata.category(c)[0] in "PS")
+    )
+
+
 async def check_direct_exit(conn: "ConnectionHandler", text):
     """检查是否有明确的退出命令"""
-    _, text = remove_punctuation_and_length(text)
-    cmd_exit = conn.cmd_exit
-    for cmd in cmd_exit:
-        if text == cmd:
-            conn.logger.bind(tag=TAG).info(f"Recognized explicit exit command: {text}")
-            await send_stt_message(conn, text)
-            await conn.close()
-            return True
+    key = _command_key(text)
+    if key and any(key == _command_key(cmd) for cmd in conn.cmd_exit):
+        conn.logger.bind(tag=TAG).info(f"Recognized explicit exit command: {text}")
+        await send_stt_message(conn, text)
+        await conn.close()
+        return True
     return False
 
 
@@ -72,8 +80,7 @@ async def check_direct_exit(conn: "ConnectionHandler", text):
 # wake-word checks above because it is the same idea: a fixed command, handled by code.
 NEWS_TOOL = "get_news_bulletin"
 # Written with spaces for readability, matched without: remove_punctuation_and_length strips
-# spaces as well as punctuation, so its output is "đọcbảntin" and a spaced constant never matches
-# (the same reason cmd_exit entries are written unspaced in config).
+# spaces as well as punctuation, so its output is "đọcbảntin" and a spaced constant never matches.
 DIRECT_NEWS_CMDS = frozenset(
     c.replace(" ", "")
     for c in ("đọc bản tin", "doc ban tin", "nghe bản tin", "nghe ban tin",
