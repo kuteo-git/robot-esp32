@@ -118,6 +118,53 @@ def _abortable_stream(stream, should_stop, poll_s=0.1):
         abandoned.set()
 
 
+_JSON_ESCAPES = {'"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+
+
+def _decode_json_string_prefix(s, i):
+    """Decode the JSON string body starting at s[i] up to its closing quote or the end
+    of s, stopping before an escape that is not complete yet."""
+    out = []
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == '"':
+            break
+        if c != '\\':
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= n:
+            break
+        e = s[i + 1]
+        if e != 'u':
+            out.append(_JSON_ESCAPES.get(e, e))
+            i += 2
+            continue
+        hexs = s[i + 2:i + 6]
+        if len(hexs) < 4:
+            break
+        try:
+            code = int(hexs, 16)
+        except ValueError:
+            break
+        i += 6
+        if 0xD800 <= code < 0xDC00:
+            low = s[i:i + 6]
+            if len(low) < 6:
+                break
+            if low.startswith('\\u'):
+                try:
+                    lo = int(low[2:], 16)
+                except ValueError:
+                    lo = 0
+                if 0xDC00 <= lo < 0xE000:
+                    code = 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00)
+                    i += 6
+        out.append(chr(code))
+    return "".join(out)
+
+
 class ConnectionHandler:
     def __init__(
             self,
@@ -1816,24 +1863,12 @@ class ConnectionHandler:
                 return data["response"]
         except (json.JSONDecodeError, TypeError):
             pass
-        # Fallback：流式阶段 JSON 可能不完整，使用字符串提取
-        marker = '"response": "'
-        idx = arguments_str.find(marker)
-        if idx < 0:
-            marker = '"response":"'
-            idx = arguments_str.find(marker)
-        if idx < 0:
+        # Mid-stream the JSON is cut short: decode the string read so far, so each
+        # partial result is a prefix of the final one.
+        m = re.search(r'"response"\s*:\s*"', arguments_str)
+        if not m:
             return ""
-        start = idx + len(marker)
-        raw = arguments_str[start:]
-        # 去掉末尾的 JSON 闭合符号（如果已完整）
-        if raw.endswith('"}'):
-            raw = raw[:-2]
-        elif raw.endswith('"'):
-            raw = raw[:-1]
-        # 处理 JSON 转义
-        raw = raw.replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\')
-        return raw
+        return _decode_json_string_prefix(arguments_str, m.end())
 
     @staticmethod
     def _clean_response_garbage(text):
