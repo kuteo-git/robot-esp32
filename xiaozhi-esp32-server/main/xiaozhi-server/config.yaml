@@ -139,16 +139,6 @@ plugins:
     api_host: "mj7p3y7naa.re.qweatherapi.com"
     api_key: "a861d0d5e7bf4ee1a83d9a9e4f96d4da"
     default_location: "广州"
-  # 获取新闻插件的配置，这里根据需要的新闻类型传入对应的url链接，默认支持社会、科技、财经新闻
-  # 更多类型的新闻列表查看 https://www.chinanews.com.cn/rss/
-  get_news_from_chinanews:
-    default_rss_url: "https://www.chinanews.com.cn/rss/society.xml"
-    society_rss_url: "https://www.chinanews.com.cn/rss/society.xml"
-    world_rss_url: "https://www.chinanews.com.cn/rss/world.xml"
-    finance_rss_url: "https://www.chinanews.com.cn/rss/finance.xml"
-  get_news_from_newsnow:
-    url: "https://newsnow.busiyi.world/api/s?id="
-    news_sources: "澎湃新闻;百度热搜;财联社"
   home_assistant:
     devices:
       - 客厅,玩具灯,switch.cuco_cn_460494544_cp1_on_p_2_1
@@ -162,15 +152,6 @@ plugins:
       - ".wav"
       - ".p3"
     refresh_time: 300 # 刷新音乐列表的时间间隔，单位为秒
-  search_from_ragflow:
-    # 知识库的描述信息，方便大语言模型知道什么时候调用
-    description: "当用户问xxx时，调用本方法，使用知识库中的信息回答问题"
-    # ragflow接口配置
-    base_url: "http://192.168.0.8"
-    # ragflow api访问令牌
-    api_key: "ragflow-xxx"
-    # ragflow知识库id
-    dataset_ids: ["123456789"]
   # 联网搜索插件配置
   # 支持秘塔(metaso)和Tavily两个搜索源
   # 秘塔API Key申请：https://metaso.cn/search-api/api-keys
@@ -277,7 +258,6 @@ Intent:
     functions:
       - web_search
       - get_weather
-      - get_news_from_newsnow
       - play_music
   function_call:
     # 不需要动type
@@ -286,18 +266,11 @@ Intent:
     # 系统默认已经记载"handle_exit_intent(退出识别)"、"play_music(音乐播放)"插件，请勿重复加载
     # 下面是加载查天气、角色切换、加载查新闻的插件示例
     functions:
-      - change_role
       - web_search                  # 联网搜索
       - get_weather
-      # - search_from_ragflow
-      # - get_news_from_chinanews
-      - get_news_from_newsnow
-      # play_music是服务器自带的音乐播放，hass_play_music是通过home assistant控制的独立外部程序音乐播放
-      # 如果用了hass_play_music，就不要开启play_music，两者只留一个
       - play_music
       #- hass_get_state
       #- hass_set_state
-      #- hass_play_music
 
 Memory:
   nomem:
