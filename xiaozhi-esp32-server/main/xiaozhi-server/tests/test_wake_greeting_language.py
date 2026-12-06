@@ -5,7 +5,6 @@ in Chinese, which the Vietnamese TTS then speaks wrongly. R15 ("nothing the serv
 Chinese") missed this literal because it sits outside a prompt or tool description.
 
 Run from the xiaozhi-server dir: python tests/qa_failing/f4_wake_greeting_sends_chinese_to_llm.py
-Exits non-zero while the bug exists.
 """
 import os, re, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))

@@ -19,6 +19,8 @@ from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 
 
 TAG = __name__
+# What the LLM is told the user said when a wake word opens a chat with enable_greeting on.
+WAKE_GREETING = "Xin chào"
 
 class ListenTextMessageHandler(TextMessageHandler):
     """Listen消息处理器"""
@@ -115,8 +117,8 @@ class ListenTextMessageHandler(TextMessageHandler):
                 elif is_wakeup_words:
                     conn.just_woken_up = True
                     # 上报纯文字数据（复用ASR上报功能，但不提供音频数据）
-                    enqueue_asr_report(conn, "嘿，你好呀", [])
-                    await startToChat(conn, "嘿，你好呀")
+                    enqueue_asr_report(conn, WAKE_GREETING, [])
+                    await startToChat(conn, WAKE_GREETING)
                 else:
                     # No just_woken_up here: it mutes 2s from the next audio packet to keep a spoken
                     # wake word's tail out of ASR. A typed command has no tail, and on the R1 that

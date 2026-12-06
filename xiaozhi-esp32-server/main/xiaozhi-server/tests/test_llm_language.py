@@ -28,6 +28,9 @@ LLM_FACING = [
     os.path.join(ROOT, "core/handle/receiveAudioHandle.py"),
     os.path.join(ROOT, "core/handle/intentHandler.py"),
     os.path.join(ROOT, "core/providers/tools/device_iot/iot_executor.py"),
+    os.path.join(ROOT, "core/handle/textHandler/listenMessageHandler.py"),
+    os.path.join(ROOT, "core/handle/helloHandle.py"),
+    os.path.join(ROOT, "core/providers/vllm/openai.py"),
 ]
 
 
