@@ -93,6 +93,8 @@ async def startToChat(conn: "ConnectionHandler", text):
     # 准备开始新会话
     conn.client_abort = False
 
+    if conn.executor is None:  # the session closed while this question was being handled
+        return
     conn.executor.submit(conn.chat_turn, actual_text)
 
 

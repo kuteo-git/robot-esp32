@@ -1,9 +1,11 @@
 import json
+import traceback
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.handle.textMessageHandlerRegistry import TextMessageHandlerRegistry
+from websockets.exceptions import ConnectionClosed
 
 TAG = __name__
 
@@ -43,7 +45,16 @@ class TextMessageProcessor:
                 # 获取并执行处理器
                 handler = self.registry.get_handler(message_type)
                 if handler:
-                    await handler.handle(conn, msg_json)
+                    try:
+                        await handler.handle(conn, msg_json)
+                    except ConnectionClosed:
+                        raise
+                    except Exception as e:
+                        # One bad message must not end the session: the connection loop closes
+                        # the websocket on any exception, losing the question in flight.
+                        conn.logger.bind(tag=TAG).error(
+                            f"{message_type} handler failed, message skipped: {e}\n{traceback.format_exc()}"
+                        )
                 else:
                     conn.logger.bind(tag=TAG).error(f"Received unknown message type: {logged}")
             # 处理纯数字消息

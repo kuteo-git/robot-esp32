@@ -33,11 +33,14 @@ class ListenTextMessageHandler(TextMessageHandler):
             conn.logger.bind(tag=TAG).debug(
                 f"客户端拾音模式：{conn.client_listen_mode}"
             )
-        if msg_json["state"] == "start":
+        state = msg_json.get("state")
+        if state == "start":
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.reset_audio_states()
-        elif msg_json["state"] == "stop":
+        elif state == "stop":
             conn.client_voice_stop = True
+            if conn.asr is None:
+                return  # the background init has not built the ASR yet; there is no audio either
             if conn.asr.interface_type == InterfaceType.STREAM:
                 # 流式模式下，发送结束请求
                 asyncio.create_task(conn.asr._send_stop_request())
@@ -49,7 +52,7 @@ class ListenTextMessageHandler(TextMessageHandler):
 
                     if len(asr_audio_task) > 0:
                         await conn.asr.handle_voice_stop(conn, asr_audio_task)
-        elif msg_json["state"] == "detect":
+        elif state == "detect":
             conn.client_have_voice = False
             conn.reset_audio_states()
             if "text" in msg_json:
