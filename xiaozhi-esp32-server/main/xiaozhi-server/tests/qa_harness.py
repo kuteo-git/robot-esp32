@@ -45,9 +45,13 @@ import websockets  # noqa: E402
 # No test may touch a real service (weather :8010, OmniRoute, whois...): every outgoing
 # `requests` call is refused and recorded here, so a test can assert on what the server tried.
 BLOCKED_REQUESTS = []
+NET_ROUTES = {}  # url prefix -> fn(method, url, kwargs) -> response-like; a test's own fake service
 
 
 def _blocked_request(self, method, url, *a, **k):
+    for prefix, fn in NET_ROUTES.items():
+        if str(url).startswith(prefix):
+            return fn(str(method).upper(), str(url), k)
     BLOCKED_REQUESTS.append((str(method).upper(), str(url)))
     raise requests.exceptions.ConnectionError(f"qa harness: network disabled ({method} {url})")
 
@@ -128,6 +132,12 @@ class FakeLLM(LLMProviderBase):
                 elif kind == "tool":
                     if with_tools:
                         yield None, [_ToolCall(st[1], st[2])]
+                elif kind == "toolstream":
+                    # ("toolstream", name, [arg pieces]): one tool call streamed in deltas
+                    if with_tools:
+                        for i, piece in enumerate(st[2]):
+                            tc = _ToolCall(st[1] if i == 0 else None, piece, call_id="call-d" if i == 0 else None)
+                            yield None, [tc]
                 elif kind == "raise":
                     raise st[1]
                 elif kind == "wait":
@@ -248,6 +258,21 @@ def register_qa_tools(calls):
         calls.append(("qa_direct", None))
         return ActionResponse(Action.RESPONSE, "đã xong", "Đã xong nha mày.")
 
+    descs = {
+        "type": "function",
+        "function": {
+            "name": "qa_slow",
+            "description": "slow",
+            "parameters": {"type": "object", "properties": {"secs": {"type": "number"}}, "required": []},
+        },
+    }
+
+    @register_function("qa_slow", descs, ToolType.WAIT)
+    def qa_slow(secs=2):
+        calls.append(("qa_slow", secs))
+        time.sleep(float(secs))
+        return ActionResponse(Action.REQLLM, "xong việc chậm", None)
+
     desc3 = {
         "type": "function",
         "function": {
@@ -277,7 +302,7 @@ def build_config(port, overrides=None, tmp=None):
     cfg["TTS"] = {"qa": {"type": "qa_fake", "output_dir": tmp or tempfile.gettempdir(),
                          "tts_timeout": 2}}
     cfg["Intent"] = {"function_call": {"type": "function_call",
-                                       "functions": ["qa_weather", "qa_direct", "qa_boom"]}}
+                                       "functions": ["qa_weather", "qa_direct", "qa_boom", "qa_slow", "get_news_bulletin"]}}
     cfg["prompt"] = "Bạn là loa thông minh. Trả lời ngắn bằng tiếng Việt."
     cfg["prompt_template"] = "agent-base-prompt-vi.txt"
     cfg["xiaozhi"]["audio_params"]["sample_rate"] = 16000
@@ -318,6 +343,7 @@ class QAServer:
         import core.utils.tts, core.utils.llm, core.utils.asr, core.utils.vad
         import core.utils.intent, core.utils.memory
 
+        NET_ROUTES.clear()
         FakeTTS.spoken = []
         FakeTTS.fail_on = None
         FakeTTS.delay = 0.0
