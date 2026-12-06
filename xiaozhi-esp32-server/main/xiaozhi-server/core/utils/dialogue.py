@@ -83,9 +83,12 @@ class Dialogue:
             pending_tool_calls.clear()
 
         for msg in messages:
-            if msg.role == "tool" and msg.tool_call_id:
-                if msg.tool_call_id in pending_tool_calls:
-                    pending_tool_calls.remove(msg.tool_call_id)
+            if msg.role == "tool":
+                if msg.tool_call_id not in pending_tool_calls:
+                    # No assistant tool_calls asked for it (the intent_llm path stores one
+                    # bare): OpenAI-shape providers answer 400 to the whole request.
+                    continue
+                pending_tool_calls.remove(msg.tool_call_id)
             else:
                 answer_pending()
             result.append(msg)

@@ -96,6 +96,23 @@ def test_unanswered_user_messages_are_kept_in_order():
     assert [m["content"] for m in d.get_llm_dialogue() if m["role"] == "user"] == ["1", "2"]
 
 
+def test_orphan_tool_messages_never_reach_the_llm():
+    # QA Q9: a tool message no assistant tool_calls asked for makes OpenAI-shape providers answer 400.
+    # The intent_llm path stores one with no id at all.
+    d = build(Message("system", "S"), Message("user", "a"),
+              Message("tool", "kết quả", tool_call_id="ghost"), Message("tool", "trần"),
+              Message("assistant", "ok"),
+              Message("assistant", tool_calls=[tc("c1")]), Message("tool", "thật", tool_call_id="c1"),
+              Message("tool", "lần hai", tool_call_id="c1"),
+              Message("assistant", tool_calls=[tc("c2")]), Message("user", "b"),
+              Message("tool", "trễ", tool_call_id="c2"))
+    out = d.get_llm_dialogue()
+    tools = [(m["tool_call_id"], m["content"]) for m in out if m["role"] == "tool"]
+    assert [t[0] for t in tools] == ["c1", "c2"], out
+    assert tools[0][1] == "thật", "an answered call keeps its own result"
+    assert [m["content"] for m in out if m["role"] == "assistant" and "content" in m] == ["ok"], out
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
