@@ -930,14 +930,46 @@ class ConnectionHandler:
         self.dialogue.update_system_message(self.prompt)
 
     def chat_turn(self, query):
-        """Entry point for a top-level chat turn. Guarantees the thinking-loop sound is
-        always stopped once the turn concludes on every exit path of chat() -- including
-        early returns and LLM/stream errors -- without threading a stop call through each
-        of chat()'s individual return points."""
+        """Entry point for a top-level chat turn. Whatever chat() does, the turn ends: a raise
+        is answered with the error line and LAST (the device was already told "tts start"),
+        and the thinking sound is stopped."""
+        sentence_id = str(uuid.uuid4().hex)
         try:
-            return self.chat(query)
+            return self.chat(query, sentence_id=sentence_id)
+        except Exception as e:
+            self.logger.bind(tag=TAG).error(f"Chat turn failed {query}: {e}\n{traceback.format_exc()}")
+            self._end_turn_with_error(sentence_id, depth=0)
+            return None
         finally:
             self.tts.stop_thinking_loop()
+
+    def _end_turn_with_error(self, sentence_id, depth):
+        """Speak the error line for a failed LLM pass and, for the top-level pass, close the
+        turn. A turn the user has already replaced says nothing: its words would land in the
+        new answer."""
+        if self.sentence_id != sentence_id:
+            return
+        error_text = get_system_error_response(self.config)
+        self.tts.tts_text_queue.put(
+            TTSMessageDTO(
+                sentence_id=sentence_id,
+                sentence_type=SentenceType.MIDDLE,
+                content_type=ContentType.TEXT,
+                content_detail=error_text,
+            )
+        )
+        # The next request must not carry an unanswered user (or tool) message.
+        last = self.dialogue.dialogue[-1] if self.dialogue.dialogue else None
+        if last is not None and last.role in ("user", "tool"):
+            self.dialogue.put(Message(role="assistant", content=error_text))
+        if depth == 0:
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=sentence_id,
+                    sentence_type=SentenceType.LAST,
+                    content_type=ContentType.ACTION,
+                )
+            )
 
     def chat(self, query, depth=0, sentence_id=None):
         # 保存当前任务的sentence_id到局部变量，避免被新任务覆盖
@@ -948,7 +980,7 @@ class ConnectionHandler:
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
-            current_sentence_id = str(uuid.uuid4().hex)
+            current_sentence_id = sentence_id or str(uuid.uuid4().hex)
             self.sentence_id = current_sentence_id  # 更新共享属性
             self.dialogue.put(Message(role="user", content=query))
             self.tts.tts_text_queue.put(
@@ -1030,6 +1062,7 @@ class ConnectionHandler:
                 )
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"LLM Processing error {query}: {e}")
+            self._end_turn_with_error(current_sentence_id, depth)
             return None
 
         # 处理流式响应
@@ -1106,22 +1139,7 @@ class ConnectionHandler:
                         )
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {e}")
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=get_system_error_response(self.config),
-                )
-            )
-            if depth == 0:
-                self.tts.tts_text_queue.put(
-                    TTSMessageDTO(
-                        sentence_id=current_sentence_id,
-                        sentence_type=SentenceType.LAST,
-                        content_type=ContentType.ACTION,
-                    )
-                )
+            self._end_turn_with_error(current_sentence_id, depth)
             return
         # 处理function call
         if tool_call_flag:
@@ -1303,12 +1321,12 @@ class ConnectionHandler:
                 Action.NOTFOUND,
                 Action.ERROR,
             ]:
-                text = result.response if result.response else result.result
-                if streamed_text and text in streamed_text:
+                text = result.response or result.result or ""
+                if text and streamed_text and text in streamed_text:
                     self.logger.bind(tag=TAG).debug(
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
-                else:
+                elif text:
                     self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sentence_id)
                     self.tts.store_tts_text(sentence_id, text)
                 self.dialogue.put(Message(role="assistant", content=text))
