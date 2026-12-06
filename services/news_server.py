@@ -745,6 +745,24 @@ def health():
     }
 
 
+async def _read_bulletin_request(req: Request):
+    """(body, enabled category keys, None), or (.., .., a 400 response) when there are none.
+
+    A body that is not a JSON object used to raise inside the route and answer 500."""
+    try:
+        body = await req.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return {}, [], JSONResponse({"ok": False, "error": "body must be a JSON object"}, status_code=400)
+    cats = body.get("categories")
+    cats = cats if isinstance(cats, list) else []
+    order = [c["key"] for c in cats if isinstance(c, dict) and c.get("enabled") and c.get("key")]
+    if not order:
+        return body, [], JSONResponse({"ok": False, "error": "no enabled categories"}, status_code=400)
+    return body, order, None
+
+
 @app.post("/stream")
 async def stream_bulletin(req: Request):
     """Same work as /text, handed over sentence by sentence as SSE instead of in one piece.
@@ -761,11 +779,9 @@ async def stream_bulletin(req: Request):
     Meta goes first rather than with the sentences because the caller must open its turn and queue
     the opening sting before it has anything to read.
     """
-    body = await req.json()
-    cats = body.get("categories") or []
-    order = [c["key"] for c in cats if isinstance(c, dict) and c.get("enabled") and c.get("key")]
-    if not order:
-        return JSONResponse({"ok": False, "error": "no enabled categories"}, status_code=400)
+    _, order, refused = await _read_bulletin_request(req)
+    if refused:
+        return refused
 
     def event(obj):
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
@@ -816,11 +832,9 @@ async def text_only(req: Request):
     speech starts on the first sentence instead of after the whole bulletin has been rendered,
     which is most of the wait. /generate (pre-rendered single file) is kept for callers that want
     a finished audio file."""
-    body = await req.json()
-    cats = body.get("categories") or []
-    order = [c["key"] for c in cats if isinstance(c, dict) and c.get("enabled") and c.get("key")]
-    if not order:
-        return JSONResponse({"ok": False, "error": "no enabled categories"}, status_code=400)
+    _, order, refused = await _read_bulletin_request(req)
+    if refused:
+        return refused
     # Fetching and the LLM block for up to a minute; on the event loop they would stall every
     # other request (/health, /stream) for that long.
     return await asyncio.to_thread(_text_bulletin, order)
@@ -844,12 +858,11 @@ def _text_bulletin(order):
 
 @app.post("/generate")
 async def generate(req: Request):
-    body = await req.json()
-    voice = (body.get("voice") or "").strip()
-    cats = body.get("categories") or []
-    order = [c["key"] for c in cats if isinstance(c, dict) and c.get("enabled") and c.get("key")]
-    if not order:
-        return JSONResponse({"ok": False, "error": "no enabled categories"}, status_code=400)
+    body, order, refused = await _read_bulletin_request(req)
+    if refused:
+        return refused
+    voice = body.get("voice")
+    voice = voice.strip() if isinstance(voice, str) else ""
     # Fetching, the LLM, TTS and ffmpeg block for minutes; off the event loop, like /text.
     return await asyncio.to_thread(_generate_bulletin, order, voice)
 
