@@ -30,7 +30,9 @@ FAILURE_LINES = ("Chat turn failed", "LLM stream processing error", "Task except
 
 
 def parse(path):
-    """Sessions as lists of (t, kind, value): ("send", msg) or ("user", text) or ("tool", (name, args))."""
+    """Sessions as lists of (t, kind, value): ("send", msg), ("heard", msg), ("user", text), ("tool", (name, args)).
+
+    "heard" is a question the speech model heard, to be sent as typed text; "send" is what the device sent."""
     sessions, cur = [], None
     for raw in open(path, encoding="utf-8", errors="replace"):
         m = LINE.match(raw.rstrip("\n"))
@@ -60,10 +62,9 @@ def parse(path):
             ev.append((t, "send", {"type": "abort"}))
         elif mod == "core.connection" and msg.startswith("LLM received user message: "):
             text = msg[len("LLM received user message: "):]
-            typed = any(k == "send" and v.get("type") == "listen" and v.get("state") == "detect" and v.get("text") == text
-                        for _, k, v in ev[-3:])
+            typed = bool(ev) and ev[-1][1] == "send" and ev[-1][2].get("state") == "detect" and ev[-1][2].get("text") == text
             if not typed:
-                ev.append((t, "send", {"type": "listen", "state": "detect", "mode": "manual", "text": text}))
+                ev.append((t, "heard", {"type": "listen", "state": "detect", "mode": "manual", "text": text}))
             ev.append((t, "user", text))
         elif mod == "core.providers.tools.unified_tool_manager" and msg.startswith("Execute tool: "):
             mm = re.match(r"Execute tool: (\w+) , params: (.*)$", msg)
@@ -120,12 +121,15 @@ def fake_tools(calls):
 
 
 def fake_media(calls):
+    import inspect
     import core.handle.textHandler.mediaMessageHandler as mh
     for name in dir(mh):
         if name.startswith("handle_media_"):
-            async def fake(conn, *a, _name=name, **k):
+            def record(conn, *a, _name=name, **k):
                 calls.append(_name)
-            setattr(mh, name, fake)
+            async def record_async(conn, *a, _name=name, **k):
+                calls.append(_name)
+            setattr(mh, name, record_async if inspect.iscoroutinefunction(getattr(mh, name)) else record)
 
 
 def live_functions():
@@ -164,8 +168,9 @@ async def replay(session, srv, llm, plan_holder, errors, failures):
     dev = await srv.connect(hello=False)
     problems, prev_t = [], None
     events = session["events"]
+    sends = ("send", "heard")
     for i, (t, kind, v) in enumerate(events):
-        if kind != "send":
+        if kind not in sends:
             continue
         if prev_t is not None:
             await asyncio.sleep(min(max(t - prev_t, 0), 0.5))
@@ -174,21 +179,23 @@ async def replay(session, srv, llm, plan_holder, errors, failures):
         try:
             await dev.send(v)
         except Exception:
-            problems.append(f"the server closed the socket before event {i}")
+            said_goodbye = any(k == "tool" and val[0] == "handle_exit_intent" for _, k, val in events[:i])
+            if not said_goodbye:
+                problems.append(f"the server closed the socket before event {i}")
             break
         if v.get("type") == "hello":
             try:
                 await dev.expect_welcome()
             except Exception:
                 problems.append("no welcome after hello")
-        nxt = next(((tt, kk) for tt, kk, _ in events[i + 1:] if kk == "send"), None)
+        nxt = next(((tt, kk) for tt, kk, _ in events[i + 1:] if kk in sends), None)
         asks = any(kk == "user" for _, kk, _ in events[i + 1:i + 2])
         if asks and (nxt is None or nxt[0] - t >= 1.0) and not dev.closed:
             try:
                 await dev.until_tts_stop(since=mark, timeout=12)
             except Exception:
                 if not dev.closed:
-                    problems.append(f"no answer to {events[i + 1][2]!r}")
+                    problems.append(f"no answer to {events[i + 1][2]!r}; device got {dev.brief()[-6:]}")
     if not dev.closed:
         mark = len(dev.inbox)
         await asyncio.sleep(0.3)
