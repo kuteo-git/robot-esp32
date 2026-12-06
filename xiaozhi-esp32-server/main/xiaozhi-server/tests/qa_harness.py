@@ -212,6 +212,12 @@ class FakeVAD(VADProviderBase):
         pass
 
     def is_vad(self, conn, data):
+        # Same contract as SileroVAD: voice marks the connection, silence after voice ends the phrase.
+        if FakeVAD.voice:
+            conn.client_have_voice = True
+            conn.vad_last_voice_time = time.time() * 1000
+        elif conn.client_have_voice:
+            conn.client_voice_stop = True
         return FakeVAD.voice
 
 

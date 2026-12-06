@@ -202,6 +202,64 @@ def test_news_category_keys():
     assert k("xyz") == "society"
 
 
+def test_youtube_helpers_with_the_adapter_misbehaving():
+    from plugins_func.functions import play_youtube as Y
+    ROUTES.clear()
+    ROUTES[Y.PYTUBE + "/v3/search"] = lambda m, u, k: Resp(200, js={"results": [{"id": "a"}]})
+    assert Y._search("bài hát") == [{"id": "a"}]
+    ROUTES[Y.PYTUBE + "/v3/search"] = lambda m, u, k: Resp(200, js={"results": None})
+    assert Y._search("x") == []
+    ROUTES[Y.PYTUBE + "/v3/search"] = lambda m, u, k: Resp(200, js=None)  # body is not JSON
+    assert Y._search("x") == []
+    ROUTES[Y.PYTUBE + "/v3/search"] = FAILURES[2]
+    assert Y._search("x") == []
+    assert [Y._parse_dur(x) for x in ("3:45", "1:02:03", "45", "", "abc", None, "1::2")] == [225, 3723, 45, 0, 0, 0, 62]
+
+
+def test_youtube_download_failure_modes_leave_no_partial_files():
+    import tempfile
+    from plugins_func.functions import play_youtube as Y
+    d = tempfile.mkdtemp(prefix="qa-yt-")
+    class Stream(Resp):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def iter_content(self, chunk_size=0):
+            yield b"ID3" + b"\x00" * 100
+    vid = "abc123"
+    ROUTES.clear()
+    ROUTES[Y.PYTUBE + "/v3/video/"] = lambda m, u, k: Resp(200, js={})
+    ROUTES[Y.PYTUBE + "/v3/mp3/"] = lambda m, u, k: Resp(404, "")
+    assert Y._download(vid, d) is None
+    ROUTES[Y.PYTUBE + "/v3/mp3/"] = FAILURES[3]
+    assert Y._download(vid, d) is None
+    ROUTES[Y.PYTUBE + "/v3/video/"] = lambda m, u, k: Resp(503, js={"bot_check": True})
+    try:
+        Y._download(vid, d)
+        raise AssertionError("a bot check must surface as YouTubeRefused")
+    except Y.YouTubeRefused:
+        pass
+    ROUTES[Y.PYTUBE + "/v3/video/"] = lambda m, u, k: (_ for _ in ()).throw(FAILURES[2](m, u, k))
+    ROUTES[Y.PYTUBE + "/v3/mp3/"] = lambda m, u, k: Stream(200)
+    got = Y._download(vid, d)
+    assert got and os.path.exists(got), got
+    leftovers = [f for f in os.listdir(os.path.join(d, "youtube")) if f.endswith(".part")]
+    assert leftovers == [], leftovers
+
+
+def test_keep_newest_keeps_the_playing_songs():
+    import tempfile
+    from plugins_func.functions import play_youtube as Y
+    d = tempfile.mkdtemp(prefix="qa-yt-")
+    for i in range(6):
+        p = os.path.join(d, f"{i}.mp3")
+        open(p, "wb").write(b"x")
+        os.utime(p, (1000 + i, 1000 + i))
+    open(os.path.join(d, "note.txt"), "w").write("keep me")
+    Y._keep_newest(d, keep=2)
+    assert sorted(f for f in os.listdir(d)) == ["4.mp3", "5.mp3", "note.txt"]
+    Y._keep_newest(os.path.join(d, "missing"), keep=1)  # a folder that does not exist is not an error
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

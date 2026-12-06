@@ -29,6 +29,32 @@ async def spoken_turn_through_asr():
         await dev.close()
 
 
+async def auto_mode_voice_turns_back_to_back():
+    """The R1's real mode: listen start (auto), voice frames, silence frames, ASR, answer; twice."""
+    llm = FakeLLM(lambda u, n, d: f"Nghe được {u}.")
+    async with QAServer(llm) as srv:
+        dev = await srv.connect()
+        pkt = opus_silence(1)[0]
+        for q in ("bật đèn", "tắt quạt"):
+            FakeASR.text = q
+            mark = len(dev.inbox)
+            await dev.send({"type": "listen", "mode": "auto", "state": "start"})
+            FakeVAD.voice = True
+            for _ in range(30):
+                await dev.send(pkt)
+                await asyncio.sleep(0.01)
+            FakeVAD.voice = False
+            for _ in range(30):
+                await dev.send(pkt)
+                await asyncio.sleep(0.01)
+            await dev.until_tts_stop(since=mark, timeout=8)
+            assert dev.texts_spoken(mark) == [f"Nghe được {q}"], (q, dev.brief())
+            stts = [m["text"] for m in dev.inbox[mark:] if m["type"] == "stt"]
+            assert stts == [q], stts
+        assert llm.calls == 2, f"phantom turns: {llm.calls} LLM calls for 2 phrases"
+        await dev.close()
+
+
 async def wake_word_without_greeting_calls_no_llm():
     llm = FakeLLM(lambda u, n, d: "không nên gọi.")
     async with QAServer(llm) as srv:
@@ -105,10 +131,40 @@ async def typing_while_speaking_interrupts():
         await dev.close()
 
 
+async def live_like_sounds_turn_and_goodbye():
+    """The household's real toggles: thinking loop, listen ding, goodbye file, wake ding."""
+    ov = {"thinking_loop_sound": True, "thinking_loop_sound_file": "config/assets/thinking/loading.mp3",
+          "thinking_loop_gain_db": 0, "listen_start_sound": True, "listen_start_voice": "config/assets/listen_ding.wav",
+          "exit_goodbye_sound": True, "exit_goodbye_voice": "config/assets/goodbye.wav",
+          "wakeup_awake_sound": True, "wakeup_awake_voice": "config/assets/tts_notify_loud.mp3"}
+    def script(u, n, d):
+        return [("sleep", 0.8), ("text", "Trả lời sau khi nghĩ.")]
+    llm = FakeLLM(script)
+    async with QAServer(llm, ov) as srv:
+        dev = await srv.connect()
+        await dev.say("Alexa")
+        await dev.until_tts_stop()
+        assert dev.audio_frames > 0, "the wake ding was not sent"
+        mark, frames0 = len(dev.inbox), dev.audio_frames
+        await dev.say("nghĩ đi")
+        await dev.until_tts_stop(since=mark)
+        assert dev.texts_spoken(mark) == ["Trả lời sau khi nghĩ"], dev.brief()
+        assert dev.audio_frames - frames0 > 10, "thinking loop + answer + ding should produce many frames"
+        # after the turn the thinking loop must be silent: no frames arrive on their own
+        await asyncio.sleep(0.2)
+        n0 = dev.audio_frames
+        await asyncio.sleep(1.5)
+        assert dev.audio_frames == n0, f"{dev.audio_frames - n0} audio frames after the turn ended (thinking loop leaked)"
+        # exit by typed command plays the goodbye file and closes
+        await dev.say("thoát")
+        assert await dev.wait_closed(8), dev.brief()
+        await dev.close()
+
+
 if __name__ == "__main__":
-    for t in (spoken_turn_through_asr, wake_word_without_greeting_calls_no_llm, typed_exit_command_closes,
+    for t in (spoken_turn_through_asr, auto_mode_voice_turns_back_to_back, wake_word_without_greeting_calls_no_llm, typed_exit_command_closes,
               exit_tool_says_goodbye_then_closes, idle_silence_ends_with_goodbye_then_close,
-              typing_while_speaking_interrupts):
+              typing_while_speaking_interrupts, live_like_sounds_turn_and_goodbye):
         try:
             run(t())
             print("ok", t.__name__)
