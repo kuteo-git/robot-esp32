@@ -92,6 +92,10 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
         conn.audio_format = format
         conn.welcome_msg["audio_params"] = audio_params
     features = msg_json.get("features")
+    if features is not None and not isinstance(features, dict):
+        # Stored as is, a non-object broke every later turn of the session, not just this hello.
+        conn.logger.bind(tag=TAG).warning(f"Ignoring hello features that are not an object: {features!r}")
+        features = None
     if features:
         conn.logger.bind(tag=TAG).debug(f"Client features: {features}")
         conn.features = features
