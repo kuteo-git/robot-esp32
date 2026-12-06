@@ -8,6 +8,18 @@ BASE="$(cd "$(dirname "$0")" && pwd)"
 DOMAIN="gui/$(id -u)"
 mkdir -p "$BASE/logs"
 
+# launchd throttles an agent with no ProcessType below anything started from a terminal or an app.
+# With ten busy processes on the Mac, a spoken answer took 11 to 17 s or never came; marked
+# Interactive it took 1.1 s, as on an idle Mac (2026-12-07, services/bench_voice_path.py).
+# OmniRoute is not ours but every answer goes through it; it takes effect at its next start.
+VOICE_PATH=(com.user.robot-stt com.user.robot-vieneu com.user.robot-xiaozhi com.luke.omniroute)
+for label in $VOICE_PATH; do
+  f=~/Library/LaunchAgents/$label.plist
+  [[ -e "$f" ]] || continue
+  /usr/libexec/PlistBuddy -c "Set :ProcessType Interactive" "$f" 2>/dev/null ||
+    /usr/libexec/PlistBuddy -c "Add :ProcessType string Interactive" "$f"
+done
+
 for f in ~/Library/LaunchAgents/com.user.robot-*.plist; do
   [[ -e "$f" ]] || continue
   label=$(/usr/libexec/PlistBuddy -c "Print :Label" "$f" 2>/dev/null) || continue

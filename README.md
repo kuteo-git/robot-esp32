@@ -119,6 +119,13 @@ On the Mac every service runs as a launchd agent (`~/Library/LaunchAgents/com.us
 with `KeepAlive` set. `start_all.sh` loads them and `stop_all.sh` unloads them. Killing a process by
 its port does not stop it, because launchd starts it again within seconds.
 
+The agents an answer passes through (STT, VieNeu, xiaozhi-server, and OmniRoute) are marked
+`ProcessType Interactive`, and `start_all.sh` puts the key back if a plist loses it. Without it,
+launchd ranks them below any job started from a terminal or an app. On 2026-12-07, with ten busy
+processes on the Mac, one sentence of TTS took 41 s instead of 0.6 s, and a spoken question got its
+answer after 11 to 17 s or not at all. Marked Interactive, the answer came after 1.1 s under the same
+load, as on an idle Mac. `services/bench_voice_path.py --hogs 10` measures it again.
+
 ---
 
 ## Optional services
