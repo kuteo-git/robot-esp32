@@ -12,7 +12,6 @@ def run():
     assert "ContentType.FILE" not in conn_src, "chat() should no longer queue a FILE filler message"
     assert "self.tts.start_thinking_loop()" in conn_src, "chat() must start the thinking loop"
     assert "def chat_turn(self, query):" in conn_src
-    assert "self.chat_turn(text)" in conn_src, "chat_and_close must use chat_turn"
 
     handle_src = open(os.path.join(ROOT, "core/handle/receiveAudioHandle.py"), encoding="utf-8").read()
     assert "conn.executor.submit(conn.chat_turn, actual_text)" in handle_src
