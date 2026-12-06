@@ -40,9 +40,16 @@ def host_allowed(base_url, allowlist):
     if it is inside the house: a private, loopback or link-local address, or a LAN-only name
     (homeassistant, homeassistant.local). Any LAN client can send a hello, so a public host would
     receive the conversation or the HA token. Names are judged by their suffix, never resolved:
-    a lookup could answer differently when the request is made."""
+    a lookup could answer differently when the request is made. A URL that HTTP clients could read
+    differently (a backslash, whitespace, a control character, credentials before an "@") is refused:
+    `requests` reads "http://evil.example\\@x.local/" as evil.example, urlparse as x.local."""
+    if not isinstance(base_url, str) or any(c == "\\" or c.isspace() or ord(c) < 32 for c in base_url):
+        return False
     try:
-        host = (urlparse(base_url).hostname or "").lower().rstrip(".")
+        parts = urlparse(base_url)
+        if "@" in parts.netloc:
+            return False
+        host = (parts.hostname or "").lower().rstrip(".")
     except (TypeError, ValueError, AttributeError):
         return False
     if not host:
