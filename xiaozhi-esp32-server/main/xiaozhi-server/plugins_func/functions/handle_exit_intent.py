@@ -14,13 +14,13 @@ handle_exit_intent_function_desc = {
     "type": "function",
     "function": {
         "name": "handle_exit_intent",
-        "description": "当用户想结束对话或需要退出系统时调用",
+        "description": "Gọi khi người dùng muốn kết thúc cuộc trò chuyện, chào tạm biệt hoặc muốn nghỉ.",
         "parameters": {
             "type": "object",
             "properties": {
                 "say_goodbye": {
                     "type": "string",
-                    "description": "和用户友好结束对话的告别语",
+                    "description": "Câu tạm biệt thân thiện để kết thúc cuộc trò chuyện.",
                 }
             },
             "required": ["say_goodbye"],

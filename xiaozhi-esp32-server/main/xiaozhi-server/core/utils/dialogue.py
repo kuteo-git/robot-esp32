@@ -76,7 +76,7 @@ class Dialogue:
                 result.append(
                     Message(
                         role="tool",
-                        content='{"status": "interrupted", "message": "动作已取消/被打断"}',
+                        content='{"status": "interrupted", "message": "Đã huỷ vì người dùng ngắt lời"}',
                         tool_call_id=missing_id,
                     )
                 )
@@ -167,7 +167,7 @@ class Dialogue:
                                 description = (
                                     parts[2].strip() if len(parts) >= 3 else ""
                                 )
-                                dynamic_part += f"\n- {name}：{description}"
+                                dynamic_part += f"\n- {name}: {description}"
                         except:
                             pass
                     dynamic_part += "\n</speakers_info>"

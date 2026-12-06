@@ -51,7 +51,7 @@ def test_speakers_info_appended_and_survives_bad_entries():
     d = build(Message("system", "A <context>c</context>"))
     out = d.get_llm_dialogue_with_memory(None, {"speakers": ["id1,Bố,hay xem tin", "bad", None, 5]})
     c = out[1]["content"]
-    assert "- Bố：hay xem tin" in c and c.count("<speakers_info>") == 1, c
+    assert "- Bố: hay xem tin" in c and c.count("<speakers_info>") == 1, c
     # voiceprint config of the wrong type must not crash a turn
     for vp in (None, "x", 3, [], {"speakers": None}):
         d.get_llm_dialogue_with_memory(None, vp)

@@ -184,11 +184,12 @@ async def process_intent_result(
                     )
 
                     # 构建带上下文的基础提示
-                    context_prompt = f"""当前时间：{current_time}
-                                        今天日期：{today_date} ({today_weekday})
-                                        今天农历：{lunar_date}
-
-                                        请根据以上信息回答用户的问题：{original_text}"""
+                    context_prompt = (
+                        f"Giờ hiện tại: {current_time}\n"
+                        f"Hôm nay: {today_date} ({today_weekday})\n"
+                        f"Âm lịch: {lunar_date}\n\n"
+                        f"Dựa vào thông tin trên, trả lời câu hỏi của người dùng: {original_text}"
+                    )
 
                     response = conn.intent.replyResult(context_prompt, original_text)
                     speak_txt(conn, response)

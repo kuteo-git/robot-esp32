@@ -13,16 +13,6 @@ from jinja2 import Template
 
 TAG = __name__
 
-WEEKDAY_MAP = {
-    "Monday": "星期一",
-    "Tuesday": "星期二",
-    "Wednesday": "星期三",
-    "Thursday": "星期四",
-    "Friday": "星期五",
-    "Saturday": "星期六",
-    "Sunday": "星期日",
-}
-
 EMOJI_List = [
     "😶",
     "🙂",
@@ -173,16 +163,16 @@ class PromptManager:
             from plugins_func.register import ActionResponse
 
             # 调用get_weather函数
-            result = get_weather(conn, location=location, lang="zh_CN")
+            result = get_weather(conn, location=location)
             if isinstance(result, ActionResponse):
                 weather_report = result.result
                 self.cache_manager.set(self.CacheType.WEATHER, location, weather_report)
                 return weather_report
-            return "天气信息获取失败"
+            return "Không lấy được thời tiết"
 
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"Failed to get weather info: {e}")
-            return "天气信息获取失败"
+            return "Không lấy được thời tiết"
 
     def update_context_info(self, conn, client_ip: str):
         """同步更新上下文信息"""
@@ -245,12 +235,11 @@ class PromptManager:
                     or ""
                 )
 
-            # 获取TTS选择的语言，默认值为中文
             language = (
                 self.config.get("TTS", {})
                 .get(self.config.get("selected_module", {}).get("TTS", ""), {})
                 .get("language")
-                or "中文"
+                or "tiếng Việt"
             )
             self.logger.bind(tag=TAG).debug(f"Got selected language: {language}")
 

@@ -36,7 +36,7 @@ class DeviceIoTExecutor(ToolExecutor):
                     if value is not None:
                         # 处理响应模板
                         response_success = arguments.get(
-                            "response_success", "查询成功：{value}"
+                            "response_success", "Kết quả: {value}"
                         )
                         response = response_success.replace("{value}", str(value))
 
@@ -46,7 +46,7 @@ class DeviceIoTExecutor(ToolExecutor):
                         )
                     else:
                         response_failure = arguments.get(
-                            "response_failure", f"无法获取{device_name}的状态"
+                            "response_failure", f"Không xem được trạng thái của {device_name}"
                         )
                         return ActionResponse(
                             action=Action.ERROR, response=response_failure
@@ -73,7 +73,7 @@ class DeviceIoTExecutor(ToolExecutor):
                     # 等待状态更新
                     await asyncio.sleep(0.1)
 
-                    response_success = arguments.get("response_success", "操作成功")
+                    response_success = arguments.get("response_success", "Xong rồi")
 
                     # 处理响应中的占位符
                     for param_name, param_value in control_params.items():
@@ -96,7 +96,7 @@ class DeviceIoTExecutor(ToolExecutor):
             return ActionResponse(action=Action.ERROR, response="không phân tích được IoT tên công cụ")
 
         except Exception as e:
-            response_failure = arguments.get("response_failure", "操作失败")
+            response_failure = arguments.get("response_failure", "Không làm được")
             return ActionResponse(action=Action.ERROR, response=response_failure)
 
     async def _get_iot_status(self, device_name: str, property_name: str):
@@ -130,7 +130,7 @@ class DeviceIoTExecutor(ToolExecutor):
                         await self.conn.websocket.send(send_message)
                         return
 
-        raise Exception(f"未找到设备{device_name}的方法{method_name}")
+        raise Exception(f"Thiết bị {device_name} không có lệnh {method_name}")
 
     def register_iot_tools(self, descriptors: list):
         """注册IoT工具"""
@@ -147,17 +147,17 @@ class DeviceIoTExecutor(ToolExecutor):
                         "type": "function",
                         "function": {
                             "name": tool_name,
-                            "description": f"查询{device_desc}的{prop_info['description']}",
+                            "description": f"Xem {prop_info['description']} của {device_desc}",
                             "parameters": {
                                 "type": "object",
                                 "properties": {
                                     "response_success": {
                                         "type": "string",
-                                        "description": f"查询成功时的友好回复，必须使用{{value}}作为占位符表示查询到的值",
+                                        "description": "Câu trả lời thân thiện khi xem được, phải có {value} ở chỗ giá trị",
                                     },
                                     "response_failure": {
                                         "type": "string",
-                                        "description": f"查询失败时的友好回复",
+                                        "description": "Câu trả lời thân thiện khi không xem được",
                                     },
                                 },
                                 "required": ["response_success", "response_failure"],
@@ -200,11 +200,11 @@ class DeviceIoTExecutor(ToolExecutor):
                         {
                             "response_success": {
                                 "type": "string",
-                                "description": "操作成功时的友好回复",
+                                "description": "Câu trả lời thân thiện khi làm xong",
                             },
                             "response_failure": {
                                 "type": "string",
-                                "description": "操作失败时的友好回复",
+                                "description": "Câu trả lời thân thiện khi không làm được",
                             },
                         }
                     )

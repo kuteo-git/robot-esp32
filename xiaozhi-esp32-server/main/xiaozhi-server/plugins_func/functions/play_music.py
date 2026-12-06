@@ -17,18 +17,19 @@ if TYPE_CHECKING:
 TAG = __name__
 
 MUSIC_CACHE = {}
+PLAY_KEYWORD = "phát nhạc"
 
 play_music_function_desc = {
     "type": "function",
     "function": {
         "name": "play_music",
-        "description": "当用户要求播放音乐、歌曲时调用。",
+        "description": "Gọi khi người dùng muốn phát nhạc hoặc một bài hát từ thư mục nhạc của máy chủ.",
         "parameters": {
             "type": "object",
             "properties": {
                 "song_name": {
                     "type": "string",
-                    "description": "歌曲名称，如果用户没有指定具体歌名则为'random', 明确指定的时返回音乐的名字 示例: ```用户:播放两只老虎\n参数：两只老虎``` ```用户:播放音乐 \n参数：random ```",
+                    "description": "Tên bài hát. Nếu người dùng không nói tên bài thì là 'random'. Ví dụ: ```Người dùng: mở bài Hương Tóc Mạ Non\nTham số: Hương Tóc Mạ Non``` ```Người dùng: mở nhạc đi\nTham số: random```",
                 }
             },
             "required": ["song_name"],
@@ -41,7 +42,7 @@ play_music_function_desc = {
 def play_music(conn: "ConnectionHandler", song_name: str):
     try:
         music_intent = (
-            f"播放音乐 {song_name}" if song_name != "random" else "随机播放音乐"
+            f"{PLAY_KEYWORD} {song_name}" if song_name != "random" else f"{PLAY_KEYWORD} ngẫu nhiên"
         )
 
         # Check the event loop status
@@ -79,7 +80,7 @@ def play_music(conn: "ConnectionHandler", song_name: str):
 
 def _extract_song_name(text):
     """Extract the song name from the user's input"""
-    for keyword in ["播放音乐"]:
+    for keyword in [PLAY_KEYWORD]:
         if keyword in text:
             parts = text.split(keyword)
             if len(parts) > 1:
@@ -181,13 +182,10 @@ def _get_random_play_prompt(song_name):
     # Remove the file extension
     clean_name = os.path.splitext(song_name)[0]
     prompts = [
-        f"正在为您播放，《{clean_name}》",
-        f"请欣赏歌曲，《{clean_name}》",
-        f"即将为您播放，《{clean_name}》",
-        f"现在为您带来，《{clean_name}》",
-        f"让我们一起聆听，《{clean_name}》",
-        f"接下来请欣赏，《{clean_name}》",
-        f"此刻为您献上，《{clean_name}》",
+        f"Đang mở bài {clean_name} nè.",
+        f"Nghe bài {clean_name} nha.",
+        f"Bài {clean_name} tới liền.",
+        f"Mời nghe {clean_name}.",
     ]
     # Use random.choice directly, no seed set
     return random.choice(prompts)

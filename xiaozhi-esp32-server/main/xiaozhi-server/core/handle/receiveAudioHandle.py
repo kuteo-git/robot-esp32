@@ -13,6 +13,11 @@ from core.handle.sendAudioHandle import send_stt_message, SentenceType
 
 TAG = __name__
 
+DEFAULT_END_PROMPT = (
+    "Hãy chào tạm biệt để kết thúc cuộc trò chuyện, bằng vài câu ấm áp, lưu luyến, "
+    "mở đầu bằng \"Thời gian trôi nhanh thật\"."
+)
+
 # How long a question waits for the session's components (tools, prompt) built after connect.
 COMPONENTS_WAIT_S = 5.0
 
@@ -139,7 +144,7 @@ async def no_voice_close_connect(conn: "ConnectionHandler", have_voice):
                 return
             prompt = end_prompt.get("prompt")
             if not prompt:
-                prompt = "请你以```时间过得真快```未来头，用富有感情、依依不舍的话来结束这场对话吧。！"
+                prompt = DEFAULT_END_PROMPT
             await startToChat(conn, prompt)
 
 
@@ -163,7 +168,7 @@ async def check_bind_device(conn: "ConnectionHandler"):
             await send_stt_message(conn, text)
             return
 
-        text = f"请登录控制面板，输入{conn.bind_code}，绑定设备。"
+        text = f"Vào trang quản lý, nhập mã {conn.bind_code} để ghép thiết bị nha."
         await send_stt_message(conn, text)
 
         # 播放提示音
@@ -185,7 +190,7 @@ async def check_bind_device(conn: "ConnectionHandler"):
     else:
         # 播放未绑定提示
         conn.client_abort = False
-        text = f"没有找到该设备的版本信息，请正确配置 OTA地址，然后重新编译固件。"
+        text = "Không thấy thông tin phiên bản của thiết bị, kiểm tra lại địa chỉ OTA rồi build lại firmware nha."
         await send_stt_message(conn, text)
         music_path = "config/assets/bind_not_found.wav"
         opus_packets = await audio_to_data(music_path)

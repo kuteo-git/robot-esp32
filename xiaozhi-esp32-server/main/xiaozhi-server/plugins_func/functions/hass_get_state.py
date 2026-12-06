@@ -15,13 +15,13 @@ hass_get_state_function_desc = {
     "type": "function",
     "function": {
         "name": "hass_get_state",
-        "description": "获取homeassistant里设备的状态,包括查询灯光亮度、颜色、色温,媒体播放器的音量,设备的暂停、继续操作",
+        "description": "Xem trạng thái thiết bị trong Home Assistant: đèn đang bật hay tắt, độ sáng, màu, nhiệt độ màu, âm lượng của loa, đang phát hay đang tạm dừng.",
         "parameters": {
             "type": "object",
             "properties": {
                 "entity_id": {
                     "type": "string",
-                    "description": "需要操作的设备id,homeassistant里的entity_id",
+                    "description": "entity_id của thiết bị trong Home Assistant.",
                 }
             },
             "required": ["entity_id"],

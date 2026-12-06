@@ -110,7 +110,7 @@ hass_set_state_function_desc = {
     "type": "function",
     "function": {
         "name": "hass_set_state",
-        "description": "设置homeassistant里设备的状态,包括开、关,调整灯光亮度、颜色、色温,调整播放器的音量,设备的暂停、继续、静音操作",
+        "description": "Đổi trạng thái thiết bị trong Home Assistant: bật, tắt, chỉnh độ sáng, màu, nhiệt độ màu của đèn, chỉnh âm lượng loa, tạm dừng, phát tiếp, tắt tiếng, chỉnh quạt.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -119,27 +119,27 @@ hass_set_state_function_desc = {
                     "properties": {
                         "type": {
                             "type": "string",
-                            "description": "需要操作的动作,打开设备:turn_on,关闭设备:turn_off,增加亮度:brightness_up,降低亮度:brightness_down,设置亮度:brightness_value,增加音量:volume_up,降低音量:volume_down,设置音量:volume_set,设置色温:set_kelvin,设置颜色:set_color,设备暂停:pause,设备继续:continue,下一首/切歌/换歌/换一首/qua bài khác:next_track,上一首/bài trước:previous_track,开关随机播放/trộn bài/shuffle:shuffle_toggle,静音/取消静音:volume_mute,风扇加速/调高风速:fan_speed_up,风扇减速/调低风速:fan_speed_down,设置风速(配合input):fan_set_speed,开启摆头/摇头:fan_swing_on,关闭摆头/摇头:fan_swing_off,自然风模式:fan_natural_wind,直吹风模式:fan_straight_wind",
+                            "description": "Hành động cần làm. bật thiết bị:turn_on, tắt thiết bị:turn_off, tăng độ sáng:brightness_up, giảm độ sáng:brightness_down, đặt độ sáng:brightness_value, tăng âm lượng:volume_up, giảm âm lượng:volume_down, đặt âm lượng:volume_set, đặt nhiệt độ màu:set_kelvin, đặt màu:set_color, tạm dừng:pause, phát tiếp:continue, bài kế/qua bài khác/đổi bài:next_track, bài trước:previous_track, bật tắt trộn bài/shuffle:shuffle_toggle, tắt tiếng/bỏ tắt tiếng:volume_mute, quạt mạnh lên:fan_speed_up, quạt nhẹ lại:fan_speed_down, đặt tốc độ quạt (kèm input):fan_set_speed, bật quay quạt/đảo gió:fan_swing_on, tắt quay quạt:fan_swing_off, gió tự nhiên:fan_natural_wind, gió thẳng:fan_straight_wind",
                         },
                         "input": {
                             "type": "integer",
-                            "description": "只有在设置音量,设置亮度时候才需要,有效值为1-100,对应音量和亮度的1%-100%",
+                            "description": "Chỉ dùng khi đặt âm lượng, độ sáng hoặc tốc độ quạt: số từ 1 đến 100, ứng với 1%-100%.",
                         },
                         "is_muted": {
                             "type": "string",
-                            "description": "只有在设置静音操作时才需要,设置静音的时候该值为true,取消静音时该值为false",
+                            "description": "Chỉ dùng khi tắt tiếng: true để tắt tiếng, false để bật tiếng lại.",
                         },
                         "rgb_color": {
                             "type": "array",
                             "items": {"type": "integer"},
-                            "description": "只有在设置颜色时需要,这里填目标颜色的rgb值",
+                            "description": "Chỉ dùng khi đặt màu: giá trị RGB của màu muốn đặt.",
                         },
                     },
                     "required": ["type"],
                 },
                 "entity_id": {
                     "type": "string",
-                    "description": "需要操作的设备id,homeassistant里的entity_id",
+                    "description": "entity_id của thiết bị trong Home Assistant.",
                 },
             },
             "required": ["state", "entity_id"],
@@ -204,7 +204,7 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
     if len(domains) > 1:
         domain = domains[0]
     else:
-        return (False, "执行失败，错误的设备id")
+        return (False, "Không làm được, mã thiết bị sai")
     action = ""
     arg = ""
     value = ""
@@ -336,7 +336,7 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
         arg = "preset_mode"
         value = "Straight Wind"
     else:
-        return (False, f"{domain} {state['type']}功能尚未支持")
+        return (False, f"Chưa hỗ trợ {state['type']} cho {domain}")
 
     if arg == "":
         data = {
@@ -353,4 +353,4 @@ def handle_hass_set_state(conn: "ConnectionHandler", entity_id, state):
         # Success -> a random sassy line based on device TYPE, spoken directly (no extra LLM round-trip).
         return (True, _lay_ok(state["type"], description, _device_kind(conn, entity_id)))
     else:
-        return (False, f"设置失败，错误码: {response.status_code}")
+        return (False, f"Không đổi được, Home Assistant trả mã {response.status_code}")

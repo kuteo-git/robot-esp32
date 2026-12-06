@@ -7,13 +7,13 @@ import cnlunar
 from datetime import datetime
 
 WEEKDAY_MAP = {
-    "Monday": "星期一",
-    "Tuesday": "星期二", 
-    "Wednesday": "星期三",
-    "Thursday": "星期四",
-    "Friday": "星期五",
-    "Saturday": "星期六",
-    "Sunday": "星期日",
+    "Monday": "Thứ Hai",
+    "Tuesday": "Thứ Ba", 
+    "Wednesday": "Thứ Tư",
+    "Thursday": "Thứ Năm",
+    "Friday": "Thứ Sáu",
+    "Saturday": "Thứ Bảy",
+    "Sunday": "Chủ Nhật",
 }
 
 
@@ -46,13 +46,10 @@ def get_current_lunar_date() -> str:
     try:
         now = datetime.now()
         today_lunar = cnlunar.Lunar(now, godType="8char")
-        return "%s年%s%s" % (
-            today_lunar.lunarYearCn,
-            today_lunar.lunarMonthCn[:-1],
-            today_lunar.lunarDayCn,
-        )
+        leap = " nhuận" if today_lunar.isLunarLeapMonth else ""
+        return f"ngày {today_lunar.lunarDay} tháng {today_lunar.lunarMonth}{leap} âm lịch"
     except Exception:
-        return "农历获取失败"
+        return "không rõ ngày âm lịch"
 
 
 def get_current_time_info() -> tuple:

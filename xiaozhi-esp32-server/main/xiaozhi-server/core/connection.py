@@ -57,13 +57,13 @@ DIRECT_ANSWER_TOOL = {
     "type": "function",
     "function": {
         "name": "direct_answer",
-        "description": "当用户的请求不匹配其他任何工具时，可用此选项直接回复。将回复内容写在response参数里。",
+        "description": "Trả lời thẳng khi yêu cầu của người dùng không khớp tool nào khác. Viết toàn bộ câu trả lời vào tham số response.",
         "parameters": {
             "type": "object",
             "properties": {
                 "response": {
                     "type": "string",
-                    "description": "你回复用户的完整内容",
+                    "description": "Toàn bộ câu trả lời cho người dùng.",
                 },
             },
             "required": ["response"],
@@ -71,6 +71,10 @@ DIRECT_ANSWER_TOOL = {
     },
 }
 
+TOOL_LIMIT_PROMPT = (
+    "[Hệ thống] Đã gọi tool tới giới hạn. Hãy trả lời luôn dựa trên những gì đã có, "
+    "không gọi thêm tool nào nữa."
+)
 
 _STREAM_END = object()
 
@@ -1142,7 +1146,7 @@ class ConnectionHandler:
             self.dialogue.put(
                 Message(
                     role="user",
-                    content="[系统提示] 已达到最大工具调用次数限制，请你基于目前已经获取的所有信息，直接给出最终答案。不要再尝试调用任何工具。",
+                    content=TOOL_LIMIT_PROMPT,
                 )
             )
 
@@ -1517,7 +1521,7 @@ class ConnectionHandler:
                 if resp:
                     response_parts.append(resp)
             if response_parts:
-                self.dialogue.put(Message(role="assistant", content="，".join(response_parts)))
+                self.dialogue.put(Message(role="assistant", content=" ".join(response_parts)))
 
         if need_llm_tools:
             all_tool_calls = [
