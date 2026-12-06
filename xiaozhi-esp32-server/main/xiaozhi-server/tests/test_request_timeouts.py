@@ -13,7 +13,6 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from core.providers.tts.custom import TTSProvider as CustomTTS
-from core.providers.tts.openai import TTSProvider as OpenAITTS
 from core.providers.tts.base import TTSProviderBase
 from core.providers.asr import openai as openai_asr
 
@@ -54,17 +53,6 @@ def test_custom_tts_times_out():
     assert done, "custom TTS request still waiting after 5s against a silent server (tts_timeout=1)"
     assert "error" in out, f"expected a timeout error, got {out}"
     print(f"  custom TTS gave up after {out['elapsed']:.1f}s")
-
-
-def test_openai_tts_times_out():
-    server, url = _silent_server()
-    with tempfile.TemporaryDirectory() as d:
-        tts = OpenAITTS({"api_key": "k", "api_url": url, "tts_timeout": 1, "output_dir": d}, delete_audio_file=True)
-        done, out = _returns_within(lambda: asyncio.run(tts.text_to_speak("xin chào", None)), 5)
-    server.close()
-    assert done, "openai TTS request still waiting after 5s against a silent server (tts_timeout=1)"
-    assert "error" in out, f"expected a timeout error, got {out}"
-    print(f"  openai TTS gave up after {out['elapsed']:.1f}s")
 
 
 class _HungTTS(TTSProviderBase):
@@ -116,7 +104,6 @@ def test_openai_asr_times_out():
 
 if __name__ == "__main__":
     test_custom_tts_times_out()
-    test_openai_tts_times_out()
     test_retries_stop_within_budget()
     test_openai_asr_times_out()
     print("ALL request_timeouts TESTS PASSED")

@@ -244,10 +244,9 @@ If all three respond, the core loop is up. Point a xiaozhi-protocol device's OTA
 
 You don't need an ESP32 to verify the pipeline. `xiaozhi-server` speaks a documented WebSocket
 protocol (`ws://<ip>:8000/xiaozhi/v1/`) — any WebSocket client that sends a `hello` message and
-then Opus-encoded audio frames can drive it. The vendored project ships test utilities under
-`xiaozhi-esp32-server/main/xiaozhi-server/test/` and `performance_tester.py` for exactly this
-purpose (see `xiaozhi-esp32-server/README.md` for usage — it's the canonical upstream doc for the
-server internals, in Chinese with an English translation at `xiaozhi-esp32-server/docs/readme/README_en.md`).
+then Opus-encoded audio frames can drive it. `xiaozhi-esp32-server/main/xiaozhi-server/tests/qa_harness.py`
+does exactly this: it starts the real server in-process with fake LLM/TTS/ASR and talks to it like
+the R1 (the `tests/test_qa_e2e_*.py` scripts show how).
 
 ---
 
