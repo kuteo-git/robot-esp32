@@ -20,14 +20,17 @@ from core.utils.provider_loader import load_provider
 def test_lan_urls_pass_without_allowlist():
     for u in ("http://10.25.113.151:20128/v1", "http://10.25.113.113:8123", "http://192.168.1.5/x",
               "http://172.16.0.1:1", "http://127.0.0.1:8010", "http://localhost:8123", "http://[::1]:80/",
-              "http://169.254.1.1/", "http://[fe80::1]/", "http://[fd00::1]:1/", "HTTP://LOCALHOST/"):
+              "http://169.254.1.1/", "http://[fe80::1]/", "http://[fd00::1]:1/", "HTTP://LOCALHOST/",
+              "http://homeassistant.local:8123", "http://homeassistant:8123", "http://nas.lan/",
+              "http://ha.home.arpa/", "http://router.internal/", "http://HomeAssistant.Local./"):
         assert host_allowed(u, []), u
 
 
 def test_lookalikes_and_public_hosts_are_refused():
     for u in ("http://10.25.113.151.evil.com/", "http://evil.com/10.25.113.151", "http://evil.com#@10.0.0.1/",
               "http://10.0.0.1@evil.com/", "http://8.8.8.8/", "https://api.openai.com/v1",
-              "http://homeassistant.local:8123", "http://localhost.evil.com/", "http://0x7f.0.0.1/",
+              "http://localhost.evil.com/", "http://0x7f.0.0.1/", "http://homeassistant.local.evil.com/",
+              "http://evil.com/x.local", "http://local.evil.com/", "http://lan.evil.com./",
               "http://2130706433/", "http://[2606:4700::1111]/", "http://100.64.0.1/", "", "not a url", "//", None, 42,
               "http://", "file:///etc/passwd"):
         assert not host_allowed(u, []), u

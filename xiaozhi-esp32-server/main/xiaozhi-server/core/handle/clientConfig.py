@@ -1,3 +1,4 @@
+import ipaddress
 from urllib.parse import urlparse
 
 from core.utils.util import is_private_ip
@@ -18,18 +19,36 @@ def client_allowlist(server_config):
     return _cc(server_config).get("allowlist") or []
 
 
+# Names that only resolve inside the house: mDNS, the usual router suffixes, RFC 8375.
+LAN_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
+
+
+def _inside_the_house(host):
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return is_private_ip(host)
+    if host[0].isdigit():
+        return False  # 2130706433, 0x7f.0.0.1: a resolver may read these as a public address
+    return "." not in host or host.endswith(LAN_SUFFIXES)
+
+
 def host_allowed(base_url, allowlist):
     """A client-supplied URL is used only if its host is on the allowlist, or, with no allowlist,
-    if it is an address inside the house (private, loopback, link-local) or localhost. Any LAN
-    client can send a hello, so a public host would receive the conversation or the HA token."""
+    if it is inside the house: a private, loopback or link-local address, or a LAN-only name
+    (homeassistant, homeassistant.local). Any LAN client can send a hello, so a public host would
+    receive the conversation or the HA token. Names are judged by their suffix, never resolved:
+    a lookup could answer differently when the request is made."""
     try:
-        host = (urlparse(base_url).hostname or "").lower()
+        host = (urlparse(base_url).hostname or "").lower().rstrip(".")
     except (TypeError, ValueError, AttributeError):
         return False
     if not host:
         return False
     if not allowlist:
-        return host == "localhost" or is_private_ip(host)
+        return _inside_the_house(host)
     for d in allowlist:
         d = (d or "").lower().strip()
         if d and (host == d or host.endswith("." + d)):
