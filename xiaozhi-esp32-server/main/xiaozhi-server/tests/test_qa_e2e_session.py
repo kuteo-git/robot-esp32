@@ -8,6 +8,7 @@ Run: services/.venv-xiaozhi/bin/python tests/test_qa_e2e_session.py
 import os, sys, asyncio
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qa_harness import *  # noqa
+import websockets.exceptions
 
 
 async def spoken_turn_through_asr():
@@ -95,9 +96,12 @@ async def idle_silence_ends_with_goodbye_then_close():
         pkts = opus_silence(1)
         t0 = time.monotonic()
         while not dev.closed and time.monotonic() - t0 < 12:
-            await dev.send(pkts[0])  # the R1 streams silence while listening
+            try:
+                await dev.send(pkts[0])  # the R1 streams silence while listening
+            except websockets.exceptions.ConnectionClosed:
+                break  # the server closed between the check and the send
             await asyncio.sleep(0.06)
-        assert dev.closed, dev.brief()
+        assert await dev.wait_closed(5), dev.brief()
         assert llm.calls == 1 and llm.dialogues[0][-1]["content"] == srv.config["end_prompt"]["prompt"], llm.dialogues
         assert any("Tạm biệt" in (t or "") for t in dev.texts_spoken()), dev.brief()
         await dev.close()
