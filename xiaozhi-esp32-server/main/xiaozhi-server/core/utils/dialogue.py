@@ -145,7 +145,8 @@ class Dialogue:
             if memory_str is not None:
                 dynamic_part = re.sub(
                     r"<memory>.*?</memory>",
-                    f"<memory>\n{memory_str}\n</memory>",
+                    # A function, not a template: the memory text can hold backslashes.
+                    lambda _: f"<memory>\n{memory_str}\n</memory>",
                     dynamic_part,
                     flags=re.DOTALL,
                 )
