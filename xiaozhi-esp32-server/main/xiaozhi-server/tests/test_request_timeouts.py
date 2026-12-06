@@ -13,6 +13,8 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from core.providers.tts.custom import TTSProvider as CustomTTS
+from core.providers.tts.openai import TTSProvider as OpenAITTS
+from core.providers.tts.base import TTSProviderBase
 from core.providers.asr import openai as openai_asr
 
 
@@ -54,6 +56,45 @@ def test_custom_tts_times_out():
     print(f"  custom TTS gave up after {out['elapsed']:.1f}s")
 
 
+def test_openai_tts_times_out():
+    server, url = _silent_server()
+    with tempfile.TemporaryDirectory() as d:
+        tts = OpenAITTS({"api_key": "k", "api_url": url, "tts_timeout": 1, "output_dir": d}, delete_audio_file=True)
+        done, out = _returns_within(lambda: asyncio.run(tts.text_to_speak("xin chào", None)), 5)
+    server.close()
+    assert done, "openai TTS request still waiting after 5s against a silent server (tts_timeout=1)"
+    assert "error" in out, f"expected a timeout error, got {out}"
+    print(f"  openai TTS gave up after {out['elapsed']:.1f}s")
+
+
+class _HungTTS(TTSProviderBase):
+    """Every attempt runs into the request timeout, as a wedged VieNeu does."""
+
+    def __init__(self, config, delete_audio_file):
+        super().__init__(config, delete_audio_file)
+        self.conn = SimpleNamespace(sample_rate=24000, text_only=False)
+        self.attempts = 0
+
+    async def text_to_speak(self, text, output_file):
+        self.attempts += 1
+        time.sleep(self.tts_timeout)
+        raise TimeoutError("read timed out")
+
+
+def test_retries_stop_within_budget():
+    """Five attempts at tts_timeout each was a minute of dead air per sentence."""
+    with tempfile.TemporaryDirectory() as d:
+        for delete_audio_file in (True, False):
+            tts = _HungTTS({"tts_timeout": 1, "output_dir": d}, delete_audio_file)
+            done, out = _returns_within(lambda: tts.to_tts_stream("xin chào", opus_handler=lambda b: None), 10)
+            assert done, "to_tts_stream still retrying after 10s"
+            assert out["elapsed"] < 3.5, f"one sentence spent {out['elapsed']:.1f}s on retries ({tts.attempts} attempts)"
+            tts = _HungTTS({"tts_timeout": 1, "output_dir": d}, delete_audio_file)
+            done, out = _returns_within(lambda: tts.to_tts("xin chào"), 10)
+            assert done and out["elapsed"] < 3.5, f"to_tts spent {out.get('elapsed')}s on retries"
+    print("  a hung TTS gives up on a sentence within twice its timeout")
+
+
 def test_openai_asr_times_out():
     server, url = _silent_server()
     openai_asr.REQUEST_TIMEOUT_S = 1
@@ -75,5 +116,7 @@ def test_openai_asr_times_out():
 
 if __name__ == "__main__":
     test_custom_tts_times_out()
+    test_openai_tts_times_out()
+    test_retries_stop_within_budget()
     test_openai_asr_times_out()
     print("ALL request_timeouts TESTS PASSED")

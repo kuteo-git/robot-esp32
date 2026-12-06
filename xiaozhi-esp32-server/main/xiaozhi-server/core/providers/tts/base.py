@@ -249,6 +249,11 @@ class TTSProviderBase(ABC):
         finally:
             logger.bind(tag=TAG).info("Thinking loop stopped")
 
+    def _retry_deadline(self):
+        """A sentence is retried for at most twice its request timeout: five attempts that each
+        run into the timeout were up to a minute of dead air in the middle of an answer."""
+        return time.monotonic() + 2 * self.tts_timeout
+
     def to_tts_stream(self, text, opus_handler: Callable[[bytes], None] = None) -> None:
         # 保留原始文本用于显示/上报
         original_text = text
@@ -264,6 +269,7 @@ class TTSProviderBase(ABC):
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
         max_repeat_time = 5
+        retry_deadline = self._retry_deadline()
         if self.delete_audio_file:
             # 需要删除文件的直接转为音频数据
             while max_repeat_time > 0:
@@ -288,6 +294,8 @@ class TTSProviderBase(ABC):
                         f"TTS failed (attempt {5 - max_repeat_time + 1}): {original_text}, error: {e}"
                     )
                     max_repeat_time -= 1
+                    if time.monotonic() > retry_deadline:
+                        max_repeat_time = 0
             if max_repeat_time > 0:
                 logger.bind(tag=TAG).info(
                     f"TTS OK: {original_text} (retry {5 - max_repeat_time})"
@@ -311,6 +319,8 @@ class TTSProviderBase(ABC):
                         if os.path.exists(tmp_file):
                             os.remove(tmp_file)
                         max_repeat_time -= 1
+                        if time.monotonic() > retry_deadline:
+                            max_repeat_time = 0
 
                 if max_repeat_time > 0:
                     logger.bind(tag=TAG).info(
@@ -333,6 +343,7 @@ class TTSProviderBase(ABC):
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
         max_repeat_time = 5
+        retry_deadline = self._retry_deadline()
         if self.delete_audio_file:
             # 需要删除文件的直接转为音频数据
             while max_repeat_time > 0:
@@ -355,6 +366,8 @@ class TTSProviderBase(ABC):
                         f"TTS failed (attempt {5 - max_repeat_time + 1}): {original_text}, error: {e}"
                     )
                     max_repeat_time -= 1
+                    if time.monotonic() > retry_deadline:
+                        max_repeat_time = 0
             if max_repeat_time > 0:
                 logger.bind(tag=TAG).info(
                     f"TTS OK: {original_text} (retry {5 - max_repeat_time})"
@@ -378,6 +391,8 @@ class TTSProviderBase(ABC):
                         if os.path.exists(tmp_file):
                             os.remove(tmp_file)
                         max_repeat_time -= 1
+                        if time.monotonic() > retry_deadline:
+                            max_repeat_time = 0
 
                 if max_repeat_time > 0:
                     logger.bind(tag=TAG).info(
