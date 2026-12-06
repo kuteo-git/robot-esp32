@@ -9,6 +9,7 @@ import traceback
 import concurrent.futures
 
 from pydub import AudioSegment
+from websockets.exceptions import ConnectionClosed
 from core.utils import p3
 from datetime import datetime
 from core.utils import textUtils
@@ -628,6 +629,9 @@ class TTSProviderBase(ABC):
                 if self.conn.max_output_size > 0 and text:
                     add_device_output(self.conn.headers.get("device-id"), len(text))
 
+            except ConnectionClosed:
+                # The device hung up (goodbye, idle close) with audio still queued: nothing to send to.
+                logger.bind(tag=TAG).info(f"audio_play_priority_thread: device gone, dropped: {text}")
             except Exception as e:
                 logger.bind(tag=TAG).error(f"audio_play_priority_thread: {text} {e}")
 
