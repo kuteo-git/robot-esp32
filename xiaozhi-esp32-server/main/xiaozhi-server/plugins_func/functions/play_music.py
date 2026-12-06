@@ -38,12 +38,16 @@ play_music_function_desc = {
 }
 
 
+def music_command(song_name):
+    """The command handle_music_command reads. "random" is the keyword alone: any words after it
+    are matched against the library as a song name."""
+    return PLAY_KEYWORD if song_name == "random" else f"{PLAY_KEYWORD} {song_name}"
+
+
 @register_function("play_music", play_music_function_desc, ToolType.SYSTEM_CTL)
 def play_music(conn: "ConnectionHandler", song_name: str):
     try:
-        music_intent = (
-            f"{PLAY_KEYWORD} {song_name}" if song_name != "random" else f"{PLAY_KEYWORD} ngẫu nhiên"
-        )
+        music_intent = music_command(song_name)
 
         # Check the event loop status
         if not conn.loop.is_running():

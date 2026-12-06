@@ -7,11 +7,10 @@ such as "ngẫu hứng.mp3" is played every time instead of a random one.
 
 Expected: play_local_music(conn) with no specific file. Actual today: specific_file="ngẫu hứng.mp3".
 Run from the xiaozhi-server dir: python tests/qa_failing/f2_random_music_plays_a_named_song.py
-Exits non-zero while the bug exists.
 """
 import asyncio, os, sys, tempfile
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-os.chdir(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+os.chdir(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from plugins_func.functions import play_music as pm
 
@@ -38,10 +37,12 @@ def main():
         played.append(specific_file)
 
     pm.play_local_music = fake_play
-    # what play_music("random") asks for
-    intent = f"{pm.PLAY_KEYWORD} ngẫu nhiên"
+    intent = pm.music_command("random")
     asyncio.run(pm.handle_music_command(_Conn(d), intent))
     assert played == [None], f"random play picked a named song: {played}"
+    played.clear()
+    asyncio.run(pm.handle_music_command(_Conn(d), pm.music_command("ngẫu hứng")))
+    assert played and played[0] and played[0].endswith("ngẫu hứng.mp3"), f"a named song was not found: {played}"
     print("ok")
 
 
