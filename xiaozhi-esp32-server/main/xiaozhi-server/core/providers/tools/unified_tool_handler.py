@@ -6,7 +6,7 @@ from config.logger import setup_logging
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
-from plugins_func.register import Action, ActionResponse
+from plugins_func.register import Action, ActionResponse, tool_failed
 from .unified_tool_manager import ToolManager
 from .server_plugins import ServerPluginExecutor
 from .server_mcp import ServerMCPExecutor
@@ -174,8 +174,7 @@ class UnifiedToolHandler:
             return result
 
         except Exception as e:
-            self.logger.error(f"Process function call error: {e}")
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            return tool_failed(function_call_data.get("name", "?"), e)
 
     def _combine_responses(self, responses: List[ActionResponse]) -> ActionResponse:
         """合并多个函数调用的响应"""

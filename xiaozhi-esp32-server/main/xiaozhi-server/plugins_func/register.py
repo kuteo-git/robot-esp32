@@ -42,6 +42,16 @@ class ActionResponse:
         self.response = response  # nội dung trả lời trực tiếp 
 
 
+# What the household hears when a tool fails. An exception's own text is for the log:
+# read aloud it was "qa_weather() got an unexpected keyword argument 'foo'".
+TOOL_FAILED_LINE = "Ui, vụ này tao làm không được rồi, lát thử lại nha!"
+
+
+def tool_failed(tool_name, e, action=Action.ERROR) -> ActionResponse:
+    logger.bind(tag=TAG).error(f"Tool {tool_name} failed: {type(e).__name__}: {e}")
+    return ActionResponse(action=action, response=TOOL_FAILED_LINE)
+
+
 class FunctionItem:
     def __init__(self, name, description, func, type):
         self.name = name

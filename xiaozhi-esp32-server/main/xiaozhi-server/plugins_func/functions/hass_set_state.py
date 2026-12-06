@@ -1,4 +1,4 @@
-from plugins_func.register import register_function, ToolType, ActionResponse, Action
+from plugins_func.register import register_function, ToolType, ActionResponse, Action, tool_failed
 from plugins_func.functions.hass_init import initialize_hass_handler
 from config.logger import setup_logging
 import asyncio
@@ -163,9 +163,7 @@ def hass_set_state(conn: "ConnectionHandler", entity_id="", state=None):
         logger.bind(tag=TAG).error("set Home Assistant State timeout")
         return ActionResponse(Action.ERROR, "Yêu cầu quá thời gian", None)
     except Exception as e:
-        error_msg = f"执行Home Assistant操作失败"
-        logger.bind(tag=TAG).error(error_msg)
-        return ActionResponse(Action.ERROR, error_msg, None)
+        return tool_failed("hass_set_state", e)
 
 
 def _get_allowed_entity_ids(conn):

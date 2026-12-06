@@ -2,7 +2,7 @@
 
 from typing import Dict, List, Optional, Any
 from config.logger import setup_logging
-from plugins_func.register import Action, ActionResponse
+from plugins_func.register import Action, ActionResponse, tool_failed
 from .base import ToolType, ToolDefinition, ToolExecutor
 
 
@@ -98,8 +98,7 @@ class ToolManager:
             return result
 
         except Exception as e:
-            self.logger.error(f"Execute tool {tool_name} error during: {e}")
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            return tool_failed(tool_name, e)
 
     def get_supported_tool_names(self) -> List[str]:
         """获取所有支持的工具名称"""

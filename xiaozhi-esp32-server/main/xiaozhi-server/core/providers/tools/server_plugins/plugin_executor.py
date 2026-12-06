@@ -6,7 +6,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import ToolType, ToolDefinition, ToolExecutor
-from plugins_func.register import all_function_registry, Action, ActionResponse
+from plugins_func.register import all_function_registry, Action, ActionResponse, tool_failed
 
 class ServerPluginExecutor(ToolExecutor):
     """服务端插件工具执行器"""
@@ -38,10 +38,7 @@ class ServerPluginExecutor(ToolExecutor):
             return await asyncio.to_thread(func_item.func, *args, **arguments)
 
         except Exception as e:
-            return ActionResponse(
-                action=Action.ERROR,
-                response=str(e),
-            )
+            return tool_failed(tool_name, e)
 
     def get_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有注册的服务端插件工具"""

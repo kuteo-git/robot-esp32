@@ -5,7 +5,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import ToolType, ToolDefinition, ToolExecutor
-from plugins_func.register import Action, ActionResponse
+from plugins_func.register import Action, ActionResponse, tool_failed
 from .mcp_handler import call_mcp_tool
 
 
@@ -61,9 +61,9 @@ class DeviceMCPExecutor(ToolExecutor):
             return ActionResponse(action=Action.REQLLM, result=str(result))
 
         except ValueError as e:
-            return ActionResponse(action=Action.NOTFOUND, response=str(e))
+            return tool_failed(tool_name, e, Action.NOTFOUND)
         except Exception as e:
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            return tool_failed(tool_name, e)
 
     def _excluded_tools(self) -> set:
         # Tool MCP chạy TRÊN thiết bị (vd PHICOMM R1) bị loại khỏi danh sách gửi LLM.

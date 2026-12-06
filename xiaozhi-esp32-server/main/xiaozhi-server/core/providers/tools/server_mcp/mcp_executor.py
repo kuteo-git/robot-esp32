@@ -2,7 +2,7 @@
 
 from typing import Dict, Any, Optional
 from ..base import ToolType, ToolDefinition, ToolExecutor
-from plugins_func.register import Action, ActionResponse
+from plugins_func.register import Action, ActionResponse, tool_failed
 from .mcp_manager import ServerMCPManager
 
 
@@ -42,15 +42,9 @@ class ServerMCPExecutor(ToolExecutor):
             return ActionResponse(action=Action.REQLLM, result=str(result))
 
         except ValueError as e:
-            return ActionResponse(
-                action=Action.NOTFOUND,
-                response=str(e),
-            )
+            return tool_failed(tool_name, e, Action.NOTFOUND)
         except Exception as e:
-            return ActionResponse(
-                action=Action.ERROR,
-                response=str(e),
-            )
+            return tool_failed(tool_name, e)
 
     def get_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有服务端MCP工具"""

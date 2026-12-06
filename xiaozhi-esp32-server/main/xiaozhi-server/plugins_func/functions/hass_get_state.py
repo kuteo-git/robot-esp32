@@ -1,4 +1,4 @@
-from plugins_func.register import register_function, ToolType, ActionResponse, Action
+from plugins_func.register import register_function, ToolType, ActionResponse, Action, tool_failed
 from plugins_func.functions.hass_init import initialize_hass_handler
 from config.logger import setup_logging
 import asyncio
@@ -39,9 +39,7 @@ def hass_get_state(conn: "ConnectionHandler", entity_id=""):
         logger.bind(tag=TAG).error("Đọc trạng thái Home Assistant quá thời gian")
         return ActionResponse(Action.ERROR, "Hết thời gian chờ", None)
     except Exception as e:
-        error_msg = "Đọc trạng thái Home Assistant thất bại"
-        logger.bind(tag=TAG).error(error_msg)
-        return ActionResponse(Action.ERROR, error_msg, None)
+        return tool_failed("hass_get_state", e)
 
 
 def handle_hass_get_state(conn: "ConnectionHandler", entity_id):
