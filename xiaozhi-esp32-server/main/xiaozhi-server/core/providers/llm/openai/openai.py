@@ -74,6 +74,23 @@ class _Call:
             pass
 
 
+def strip_thinking(content, speaking):
+    """The part of one streamed chunk outside <think>...</think>, and whether the stream is outside
+    one after it. `speaking` is that state before the chunk; a chunk may open and close several."""
+    kept = []
+    while content:
+        if speaking:
+            before, tag, content = content.partition("<think>")
+            kept.append(before)
+            speaking = not tag
+        else:
+            _, tag, content = content.partition("</think>")
+            speaking = bool(tag)
+            if not tag:
+                break
+    return "".join(kept), speaking
+
+
 class LLMProvider(LLMProviderBase):
     def __init__(self, config):
         self.model_name = config.get("model_name")
@@ -188,13 +205,8 @@ class LLMProvider(LLMProviderBase):
                 except IndexError:
                     content = ""
                 if content:
-                    if "<think>" in content:
-                        is_active = False
-                        content = content.split("<think>")[0]
-                    if "</think>" in content:
-                        is_active = True
-                        content = content.split("</think>")[-1]
-                    if is_active:
+                    content, is_active = strip_thinking(content, is_active)
+                    if content:
                         yield content
 
         return _Call(lambda: self.client.chat.completions.create(**request_params), text)
