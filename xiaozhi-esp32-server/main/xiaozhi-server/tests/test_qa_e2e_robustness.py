@@ -109,10 +109,5 @@ async def vanishing_client_leaves_no_threads():
 
 
 if __name__ == "__main__":
-    for t in (odd_replies_still_close_the_turn, many_questions_in_a_row_and_long_reply_in_order, odd_clients,
-              device_id_in_query_string_is_accepted, vanishing_client_leaves_no_threads):
-        try:
-            run(t())
-            print("ok", t.__name__)
-        except BaseException as e:
-            print("FAIL", t.__name__, type(e).__name__, e)
+    run_all((odd_replies_still_close_the_turn, many_questions_in_a_row_and_long_reply_in_order, odd_clients,
+              device_id_in_query_string_is_accepted, vanishing_client_leaves_no_threads))

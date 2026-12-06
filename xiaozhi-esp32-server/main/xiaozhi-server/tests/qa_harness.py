@@ -579,3 +579,19 @@ def opus_silence(n=1, sample_rate=16000):
     enc = opuslib_next.Encoder(sample_rate, 1, opuslib_next.APPLICATION_VOIP)
     pcm = b"\x00\x00" * int(sample_rate * 0.06)
     return [enc.encode(pcm, int(sample_rate * 0.06)) for _ in range(n)]
+
+
+def run_all(tests, timeout=60):
+    """Run each async test; print ok/FAIL; exit non-zero if any failed (the gate reads the exit code)."""
+    failed = []
+    for t in tests:
+        try:
+            run(t(), timeout=timeout)
+            print("ok", t.__name__)
+        except BaseException as e:  # noqa
+            import traceback
+            traceback.print_exc()
+            print("FAIL", t.__name__, type(e).__name__, e)
+            failed.append(t.__name__)
+    if failed:
+        sys.exit(f"failed: {failed}")

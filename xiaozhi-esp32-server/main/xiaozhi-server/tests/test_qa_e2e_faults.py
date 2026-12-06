@@ -206,11 +206,6 @@ async def two_devices_at_once():
 
 
 if __name__ == "__main__":
-    for t in (llm_error_before_stream, llm_error_mid_stream, stalled_llm_then_barge_in, abort_mid_reply,
+    run_all((llm_error_before_stream, llm_error_mid_stream, stalled_llm_then_barge_in, abort_mid_reply,
               synth_failure_still_ends_turn, tool_turn_and_failures, malformed_messages_do_not_end_session,
-              two_devices_at_once):
-        try:
-            run(t())
-            print("ok", t.__name__)
-        except BaseException as e:
-            print("FAIL", t.__name__, type(e).__name__, e)
+              two_devices_at_once))

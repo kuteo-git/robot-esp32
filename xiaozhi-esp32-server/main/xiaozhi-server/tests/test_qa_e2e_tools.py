@@ -106,11 +106,6 @@ async def bulletin_abort_stops_speaking():
 
 
 if __name__ == "__main__":
-    for t in (slow_tool_past_timeout_ends_the_turn, bulletin_reads_sentences_and_closes,
+    run_all((slow_tool_past_timeout_ends_the_turn, bulletin_reads_sentences_and_closes,
               bulletin_service_down_apologises_and_closes, bulletin_error_before_first_sentence_apologises,
-              bulletin_error_midway_just_stops, bulletin_abort_stops_speaking):
-        try:
-            run(t())
-            print("ok", t.__name__)
-        except BaseException as e:
-            print("FAIL", t.__name__, type(e).__name__, e)
+              bulletin_error_midway_just_stops, bulletin_abort_stops_speaking))

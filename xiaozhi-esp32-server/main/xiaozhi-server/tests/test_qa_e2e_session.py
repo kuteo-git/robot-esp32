@@ -162,11 +162,6 @@ async def live_like_sounds_turn_and_goodbye():
 
 
 if __name__ == "__main__":
-    for t in (spoken_turn_through_asr, auto_mode_voice_turns_back_to_back, wake_word_without_greeting_calls_no_llm, typed_exit_command_closes,
+    run_all((spoken_turn_through_asr, auto_mode_voice_turns_back_to_back, wake_word_without_greeting_calls_no_llm, typed_exit_command_closes,
               exit_tool_says_goodbye_then_closes, idle_silence_ends_with_goodbye_then_close,
-              typing_while_speaking_interrupts, live_like_sounds_turn_and_goodbye):
-        try:
-            run(t())
-            print("ok", t.__name__)
-        except BaseException as e:
-            print("FAIL", t.__name__, type(e).__name__, e)
+              typing_while_speaking_interrupts, live_like_sounds_turn_and_goodbye))

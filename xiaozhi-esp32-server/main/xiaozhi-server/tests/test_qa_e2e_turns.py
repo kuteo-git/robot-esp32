@@ -4,7 +4,7 @@ One turn, two turns in a row (the second must carry the first in the LLM dialogu
 message order the device sees, spoken text filtering (markdown, emoji, CJK) and a text-only
 hello. Run: services/.venv-xiaozhi/bin/python tests/test_qa_e2e_turns.py
 """
-import os, sys
+import os, sys, asyncio
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qa_harness import *  # noqa
 
@@ -104,8 +104,26 @@ async def hello_with_foreign_hosts_is_refused():
         await dev.close()
 
 
+async def device_mcp_that_never_answers_does_not_block_chat():
+    llm = FakeLLM(lambda u, n, d: "Vẫn nói được.")
+    async with QAServer(llm) as srv:
+        h = dict(R1_HELLO)
+        h["features"] = {"mcp": True}
+        dev = await srv.connect(h)
+        await dev.wait_for(lambda ib: any(m.get("type") == "mcp" for m in ib), 5)
+        init = [m for m in dev.inbox if m.get("type") == "mcp"][0]
+        assert init["payload"]["method"] == "initialize", init
+        await dev.say("nói đi")
+        await dev.until_tts_stop()
+        assert dev.texts_spoken() == ["Vẫn nói được"], dev.brief()
+        # a garbage reply from the device is skipped, not fatal
+        await dev.send({"type": "mcp", "payload": {"jsonrpc": "2.0", "id": 1, "result": "x"}})
+        await dev.send({"type": "mcp", "payload": "junk"})
+        await asyncio.sleep(0.3)
+        assert not dev.closed
+        await dev.close()
+
+
 if __name__ == "__main__":
-    for t in (one_turn, two_turns_in_a_row, spoken_text_is_cleaned,
-              text_only_hello_skips_synth, hello_with_foreign_hosts_is_refused):
-        run(t())
-        print("ok", t.__name__)
+    run_all((one_turn, two_turns_in_a_row, spoken_text_is_cleaned, text_only_hello_skips_synth,
+             hello_with_foreign_hosts_is_refused, device_mcp_that_never_answers_does_not_block_chat))
