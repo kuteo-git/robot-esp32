@@ -1,6 +1,7 @@
 import time
 import asyncio
 from collections import deque
+from websockets.exceptions import ConnectionClosed
 from config.logger import setup_logging
 
 TAG = __name__
@@ -141,6 +142,8 @@ class AudioRateController:
                 self.play_position += self.frame_duration
                 try:
                     await send_audio_callback(opus_packet)
+                except ConnectionClosed:
+                    raise
                 except Exception as e:
                     self.logger.bind(tag=TAG).error(f"Failed to send audio: {e}")
                     raise
@@ -170,6 +173,9 @@ class AudioRateController:
                     await self.check_queue(send_audio_callback)
             except asyncio.CancelledError:
                 self.logger.bind(tag=TAG).debug("Audio send loop stopped")
+            except ConnectionClosed:
+                # The device hung up (goodbye, idle close) while audio was queued for it.
+                self.logger.bind(tag=TAG).info("Audio send loop stopped: device gone")
             except Exception as e:
                 self.logger.bind(tag=TAG).error(f"Audio send loop exception: {e}")
 
