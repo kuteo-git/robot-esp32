@@ -19,7 +19,7 @@ SRC = os.path.join(os.path.dirname(__file__), "..", "stt_server.py")
 def _load():
     tree = ast.parse(open(SRC, encoding="utf-8").read())
     keep = [n for n in tree.body
-            if (isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "HALLUCINATION_MARKERS" for t in n.targets))
+            if (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in ("HALLUCINATION_MARKERS", "OUTRO_WORDS") for t in n.targets))
             or (isinstance(n, ast.FunctionDef) and n.name == "_looks_like_hallucination")]
     ns = {}
     exec(compile(ast.Module(keep, []), SRC, "exec"), ns)

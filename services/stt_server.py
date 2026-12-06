@@ -120,6 +120,12 @@ def _truncate_to_max(path):
         return None
 
 
+# A transcript made only of these words, naming a channel or "subscribe", is an invented outro
+# ("Subscribe nhé", "Đăng ký kênh"); a command says more ("đăng ký kênh sơn tùng giúp tao").
+OUTRO_WORDS = {"subscribe", "đăng", "ký", "kí", "kênh", "đừng", "quên", "like", "share", "và", "nhé", "nha",
+               "nhấn", "bấm", "cho", "mình"}
+
+
 def _looks_like_hallucination(text: str) -> bool:
     # Punctuation is read as a space, so "Cảm ơn các bạn, đã xem" still matches.
     words = "".join(c if c.isalnum() else " " for c in text.lower()).split()
@@ -127,6 +133,8 @@ def _looks_like_hallucination(text: str) -> bool:
         return True
     t = " ".join(words)
     if any(m in t for m in HALLUCINATION_MARKERS):
+        return True
+    if set(words) <= OUTRO_WORDS and ("subscribe" in words or "kênh" in words):
         return True
     return len(words) >= 4 and len(set(words)) <= 2
 

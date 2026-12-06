@@ -106,3 +106,16 @@ def test_health_and_config(client, stt):
     assert cfg["max_dur"] == 12.0 and cfg["vad_enabled"] is True
     assert client.post("/config", params={"key": "nope", "value": "1"}).json()["ok"] is False
     assert client.post("/config", params={"key": "min_dur", "value": "abc"}).json()["ok"] is False
+
+
+@pytest.mark.parametrize("text", ["Subscribe", "Đăng ký kênh", "Đừng quên subscribe", "Subscribe nhé",
+                                  "Like share và subscribe"])
+def test_a_bare_outro_is_dropped(client, text):
+    FakeModel.text = text
+    assert post(client, wav(1.5)) == ""
+
+
+@pytest.mark.parametrize("text", ["đăng ký kênh sơn tùng giúp tao", "subscribe kênh này đi"])
+def test_a_command_about_a_channel_is_kept(client, text):
+    FakeModel.text = text
+    assert post(client, wav(1.5)) == text
