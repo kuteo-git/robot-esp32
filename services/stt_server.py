@@ -48,16 +48,19 @@ MAX_DURATION = float(os.environ.get("STT_MAX_DUR", "20"))
 VAD_ENABLED = os.environ.get("STT_VAD", "1") == "1"
 VAD_THRESHOLD = float(os.environ.get("STT_VAD_THRESHOLD", "0.5"))
 
-# A transcript holding any of these is a YouTube outro said by background audio, not a command.
+# A transcript holding any of these is a YouTube outro the model invents on silence or noise, not a
+# command. Whole outro phrases only: bare "hẹn gặp lại", "phụ đề", "cho kênh" or "bấm chuông" also
+# dropped "tạm biệt, hẹn gặp lại nha", "mở phụ đề lên" and "bấm chuông cửa".
 HALLUCINATION_MARKERS = [
     "ghiền mì gõ", "subscribe", "đăng ký kênh", "đăng kí kênh",
-    "đăng ký cho kênh", "đăng kí cho kênh", "ủng hộ cho kênh", "cho kênh",
+    "đăng ký cho kênh", "đăng kí cho kênh", "ủng hộ cho kênh", "theo dõi và ủng hộ",
     "lalaschool", "la la school",
     "cảm ơn các bạn đã xem", "cảm ơn các bạn đã theo dõi", "cảm ơn đã xem",
-    "cảm ơn các bạn đã lắng nghe", "cảm ơn đã lắng nghe", "theo dõi và",
-    "hãy subscribe", "like và đăng ký", "đừng quên đăng ký", "nhấn chuông",
-    "hẹn gặp lại các bạn", "hẹn gặp lại", "bấm chuông", "video hấp dẫn",
-    "không bỏ lỡ những video", "bỏ lỡ những video", "phụ đề",
+    "cảm ơn các bạn đã lắng nghe", "cảm ơn đã lắng nghe",
+    "like và đăng ký", "đừng quên đăng ký", "chuông thông báo",
+    "hẹn gặp lại các bạn", "hẹn gặp lại mọi người", "trong những video tiếp theo",
+    "trong video tiếp theo", "video hấp dẫn", "bỏ lỡ những video",
+    "phụ đề bởi", "phụ đề được thực hiện", "amara org",
     "thank you for watching", "thanks for watching", "for watching",
 ]
 
@@ -115,12 +118,13 @@ def _truncate_to_max(path):
 
 
 def _looks_like_hallucination(text: str) -> bool:
-    t = text.lower().strip()
-    if not t:
+    # Punctuation is read as a space, so "Cảm ơn các bạn, đã xem" still matches.
+    words = "".join(c if c.isalnum() else " " for c in text.lower()).split()
+    if not words:
         return True
+    t = " ".join(words)
     if any(m in t for m in HALLUCINATION_MARKERS):
         return True
-    words = t.split()
     return len(words) >= 4 and len(set(words)) <= 2
 
 
