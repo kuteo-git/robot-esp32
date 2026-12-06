@@ -6,7 +6,6 @@ session stays open without ever sending the welcome, so the device waits until t
 Other odd fields (llm_config, features, text_only) are tolerated. Not new in the follow-up pass.
 
 Run from the xiaozhi-server dir: python tests/qa_failing/f7_hello_with_non_object_config_gets_no_welcome.py
-Exits non-zero while the bug exists.
 """
 import os, sys, copy
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))

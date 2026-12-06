@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.utils.dialogue import Message
-from core.utils.util import audio_to_data
+from core.utils.util import audio_to_data, redacted
 from core.providers.tts.dto.dto import SentenceType
 from core.utils.wakeup_word import WakeupWordsConfig
 from core.handle.sendAudioHandle import sendAudioMessage, send_tts_message
@@ -83,21 +83,27 @@ wakeup_words_config = WakeupWordsConfig()
 _wakeup_response_lock = asyncio.Lock()
 
 
+def _hello_object(conn, msg_json, key):
+    """A hello field that must be an object, or None. Kept as is, a string or a list broke the
+    handshake (no welcome) or every later turn of the session."""
+    value = msg_json.get(key)
+    if value is not None and not isinstance(value, dict):
+        conn.logger.bind(tag=TAG).warning(f"Ignoring hello {key} that is not an object: {type(value).__name__}")
+        return None
+    return value
+
+
 async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
     """处理hello消息"""
-    audio_params = msg_json.get("audio_params")
+    audio_params = _hello_object(conn, msg_json, "audio_params")
     if audio_params:
         format = audio_params.get("format")
         conn.logger.bind(tag=TAG).debug(f"Client audio format: {format}")
         conn.audio_format = format
         conn.welcome_msg["audio_params"] = audio_params
-    features = msg_json.get("features")
-    if features is not None and not isinstance(features, dict):
-        # Stored as is, a non-object broke every later turn of the session, not just this hello.
-        conn.logger.bind(tag=TAG).warning(f"Ignoring hello features that are not an object: {features!r}")
-        features = None
+    features = _hello_object(conn, msg_json, "features")
     if features:
-        conn.logger.bind(tag=TAG).debug(f"Client features: {features}")
+        conn.logger.bind(tag=TAG).debug(f"Client features: {redacted(features)}")
         conn.features = features
         if features.get("mcp"):
             conn.logger.bind(tag=TAG).debug("Client supports MCP")
@@ -115,7 +121,7 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
 
     # Per-session BYO Home Assistant: merge client HA config into this session's config and
     # re-inject the device list into the prompt. Existing hass_* tools read conn.config.
-    ha_config = msg_json.get("ha_config")
+    ha_config = _hello_object(conn, msg_json, "ha_config")
     if ha_config is not None and client_allows(conn.config, "ha"):
         base_url = ha_config.get("base_url")
         if base_url and host_allowed(base_url, client_allowlist(conn.config)):

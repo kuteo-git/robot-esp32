@@ -7,11 +7,10 @@ http->https rule, a moved base path) worked before and now fails every turn with
 
 Expected: the stream is read from the redirect target. Actual today: an APIStatusError.
 Run from the xiaozhi-server dir: python tests/qa_failing/f9_llm_client_does_not_follow_redirects.py
-Exits non-zero while the bug exists.
 """
 import json, os, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from core.providers.llm.openai.openai import LLMProvider
 
 

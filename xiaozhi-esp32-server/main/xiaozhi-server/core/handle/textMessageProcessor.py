@@ -31,7 +31,7 @@ class TextMessageProcessor:
                 conn.logger.bind(tag=TAG).info(f"Received {message_type} message: {logged}")
 
                 # 获取并执行处理器
-                handler = self.registry.get_handler(message_type)
+                handler = self.registry.get_handler(message_type) if isinstance(message_type, str) else None
                 if handler:
                     try:
                         await handler.handle(conn, msg_json)

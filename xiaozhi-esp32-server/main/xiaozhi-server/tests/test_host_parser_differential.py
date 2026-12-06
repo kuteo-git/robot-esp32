@@ -8,11 +8,10 @@ connects to evil.example. Any LAN device that can send a hello can therefore sen
 
 Expected: a URL is allowed only if every parser the server uses names an in-house host.
 Run from the xiaozhi-server dir: python tests/qa_failing/f1_host_parser_differential.py
-Exits non-zero while the bug exists.
 """
 import os, sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-os.chdir(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+os.chdir(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import requests
 from urllib3.util import parse_url
