@@ -6,7 +6,6 @@ speaks Vietnamese; the synth is sent Chinese words around the cells. (The follow
 translated "every Chinese string that can reach the LLM" but not this one, which reaches the TTS.)
 
 Run from the xiaozhi-server dir: python tests/qa_failing/f3_table_is_read_in_chinese.py
-Exits non-zero while the bug exists.
 """
 import os, re, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))

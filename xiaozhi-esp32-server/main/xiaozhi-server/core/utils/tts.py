@@ -72,25 +72,14 @@ class MarkdownCleaner:
         if not parsed_table:
             return ""
 
-        headers = parsed_table[0]
-        data_rows = parsed_table[1:] if len(parsed_table) > 1 else []
-
-        lines_for_tts = []
+        # Read aloud, each row is one sentence that names its columns: "Món Phở, Giá 50."
         if len(parsed_table) == 1:
-            # 只有一行
-            only_line_str = ", ".join(parsed_table[0])
-            lines_for_tts.append(f"单行表格：{only_line_str}")
-        else:
-            lines_for_tts.append(f"表头是：{', '.join(headers)}")
-            for i, row in enumerate(data_rows, start=1):
-                row_str_list = []
-                for col_index, cell_val in enumerate(row):
-                    if col_index < len(headers):
-                        row_str_list.append(f"{headers[col_index]} = {cell_val}")
-                    else:
-                        row_str_list.append(cell_val)
-                lines_for_tts.append(f"第 {i} 行：{', '.join(row_str_list)}")
-
+            return ", ".join(parsed_table[0]) + ".\n"
+        headers, rows = parsed_table[0], parsed_table[1:]
+        lines_for_tts = []
+        for row in rows:
+            cells = [f"{headers[i]} {cell}" if i < len(headers) else cell for i, cell in enumerate(row)]
+            lines_for_tts.append(", ".join(cells) + ".")
         return "\n".join(lines_for_tts) + "\n"
 
     # 预编译所有正则表达式（按执行频率排序）
