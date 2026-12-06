@@ -143,7 +143,13 @@ class MemoryProvider(MemoryProviderBase):
             logger.bind(tag=TAG).error("LLM is not set for memory provider")
             return None
 
-        if len(msgs) < 2:
+        # Only what was really said: not the system prompt, the tool-call few-shot
+        # (is_temporary) or tool plumbing. A session with no real question is not summarised.
+        msgs = [
+            m for m in msgs
+            if not m.is_temporary and m.role in ("user", "assistant") and m.content
+        ]
+        if not any(m.role == "user" for m in msgs):
             return None
 
         msgStr = ""

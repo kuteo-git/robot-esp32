@@ -136,8 +136,10 @@ class ConnectionHandler:
         self._asr = _asr
         self._vad = _vad
         self.llm = _llm
-        self.memory = _memory
-        self.intent = _intent
+        # The server builds these once; init_memory()/set_llm() then write per-session state
+        # (role_id, the stored memory, a client's own LLM) into them. Each connection gets its own.
+        self.memory = copy.copy(_memory)
+        self.intent = copy.copy(_intent)
 
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
