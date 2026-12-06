@@ -1,18 +1,5 @@
-import os
-import sys
-import importlib
-from config.logger import setup_logging
-
-logger = setup_logging()
+from core.utils.provider_loader import load_provider
 
 
 def create_instance(class_name, *args, **kwargs):
-    if os.path.exists(
-        os.path.join("core", "providers", "memory", class_name, f"{class_name}.py")
-    ):
-        lib_name = f"core.providers.memory.{class_name}.{class_name}"
-        if lib_name not in sys.modules:
-            sys.modules[lib_name] = importlib.import_module(f"{lib_name}")
-        return sys.modules[lib_name].MemoryProvider(*args, **kwargs)
-
-    raise ValueError(f"不支持的记忆服务类型: {class_name}")
+    return load_provider("memory", class_name, "MemoryProvider", "记忆服务", True)(*args, **kwargs)
