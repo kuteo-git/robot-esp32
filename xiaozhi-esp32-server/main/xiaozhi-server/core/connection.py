@@ -584,29 +584,31 @@ class ConnectionHandler:
         tool_names = {t.get("function", {}).get("name") for t in tools}
 
         # === few-shot 示例（is_temporary）===
+        # In Vietnamese: in Chinese they sat right before the user's first message and
+        # deepseek-v4-flash answered short openers in Chinese (tests/test_fewshot_language.py).
         # 展示 direct_answer 携带 response 参数的用法，一次调用完成回复
 
         # 示例1：direct_answer（回复内容写在 response 参数里，无需递归）
         da_tc_id = "fewshot_da_001"
-        self.dialogue.put(Message(role="user", content="给我讲个故事吧", is_temporary=True))
+        self.dialogue.put(Message(role="user", content="Kể chuyện cho mình nghe đi", is_temporary=True))
         self.dialogue.put(Message(
             role="assistant",
             tool_calls=[{
                 "id": da_tc_id,
-                "function": {"arguments": '{"response": "好呀，你想听什么类型的呀？童话、冒险还是搞笑的？选一个我给你开讲~"}', "name": "direct_answer"},
+                "function": {"arguments": '{"response": "Được nè, bạn muốn nghe kiểu gì? Cổ tích, phiêu lưu hay hài? Chọn một cái mình kể liền~"}', "name": "direct_answer"},
                 "type": "function", "index": 0,
             }],
             is_temporary=True,
         ))
         self.dialogue.put(Message(
             role="tool", tool_call_id=da_tc_id,
-            content="已直接回复", is_temporary=True,
+            content="Đã trả lời trực tiếp", is_temporary=True,
         ))
 
         # 示例2：真实工具调用（handle_exit_intent）
         if "handle_exit_intent" in tool_names:
             tc_id = "fewshot_exit_001"
-            self.dialogue.put(Message(role="user", content="拜拜", is_temporary=True))
+            self.dialogue.put(Message(role="user", content="Bai bai", is_temporary=True))
             self.dialogue.put(Message(
                 role="assistant",
                 tool_calls=[{
@@ -618,10 +620,10 @@ class ConnectionHandler:
             ))
             self.dialogue.put(Message(
                 role="tool", tool_call_id=tc_id,
-                content="退出意图已处理", is_temporary=True,
+                content="Đã xử lý ý định thoát", is_temporary=True,
             ))
             self.dialogue.put(Message(
-                role="assistant", content="再见，下次再聊~", is_temporary=True,
+                role="assistant", content="Tạm biệt, lần sau nói chuyện tiếp nha~", is_temporary=True,
             ))
 
         self.logger.bind(tag=TAG).debug("Tool call injected few-shot example")
