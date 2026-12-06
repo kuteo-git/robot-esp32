@@ -75,6 +75,9 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
         conn.tts.tts_audio_first_sentence = False
 
     if sentenceType == SentenceType.FIRST:
+        if text and sentence_id is not None:
+            turn, sentences = getattr(conn, "spoken", (None, []))
+            conn.spoken = (sentence_id, sentences + [text] if turn == sentence_id else [text])
         # 同一句子的后续消息加入流控队列，其他情况立即发送
         if (
             hasattr(conn, "audio_rate_controller")

@@ -66,6 +66,8 @@ class _StallingLLM:
 
 def _conn(llm, loop):
     conn = object.__new__(ConnectionHandler)
+    conn.turn_lock = threading.Lock()
+    conn.spoken = (None, [])
     conn.logger = _Logger()
     conn.dialogue = Dialogue()
     conn.dialogue.put(Message(role="system", content="sys"))

@@ -112,6 +112,8 @@ class _RealArgParsingHandler:
 
 def _make_conn(llm, handler, loop):
     conn = object.__new__(ConnectionHandler)
+    conn.turn_lock = threading.Lock()
+    conn.spoken = (None, [])
     conn.logger = _FakeLogger()
     conn.dialogue = Dialogue()
     conn.tts = _FakeTTS()

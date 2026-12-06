@@ -208,6 +208,10 @@ class ConnectionHandler:
         # 客户端状态相关
         self.client_abort = False
         self.client_is_speaking = False
+        # (sentence_id, sentences sent to the device) of the latest turn that spoke.
+        self.spoken = (None, [])
+        # Opening a turn and storing a turn's reply both touch the dialogue's tail.
+        self.turn_lock = threading.Lock()
         self.client_listen_mode = "auto"
 
         # 线程任务相关
@@ -1047,6 +1051,17 @@ class ConnectionHandler:
             if self.sentence_id == sentence_id:
                 self.tts.stop_thinking_loop()
 
+    def _close_cut_off_question(self, sentence_id):
+        """A turn cut off by abort or barge-in returns without writing its reply. Answer its
+        question with the sentences the device was sent, so the next request does not carry two
+        user messages in a row."""
+        last = self.dialogue.dialogue[-1] if self.dialogue.dialogue else None
+        if last is None or last.role not in ("user", "tool"):
+            return
+        turn, sentences = self.spoken
+        said = " ".join(sentences) if turn == sentence_id else ""
+        self.dialogue.put(Message(role="assistant", content=f"{said} …" if said else "…"))
+
     def _turn_cancelled(self, sentence_id):
         """The user interrupted this turn, or a newer turn (barge-in, a new question) took over."""
         return self.client_abort or self.sentence_id != sentence_id
@@ -1089,8 +1104,10 @@ class ConnectionHandler:
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             current_sentence_id = sentence_id or str(uuid.uuid4().hex)
-            self.sentence_id = current_sentence_id  # 更新共享属性
-            self.dialogue.put(Message(role="user", content=query))
+            with self.turn_lock:
+                self._close_cut_off_question(self.sentence_id)
+                self.sentence_id = current_sentence_id  # 更新共享属性
+                self.dialogue.put(Message(role="user", content=query))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1405,7 +1422,10 @@ class ConnectionHandler:
         if len(response_message) > 0:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
-            self.dialogue.put(Message(role="assistant", content=text_buff))
+            with self.turn_lock:
+                if self.sentence_id != current_sentence_id:
+                    return None
+                self.dialogue.put(Message(role="assistant", content=text_buff))
 
         if depth == 0:
             self.tts.tts_text_queue.put(
