@@ -77,9 +77,9 @@ _STREAM_END = object()
 
 def _abortable_stream(stream, should_stop, poll_s=0.1):
     """Yield from a blocking LLM stream, but give up as soon as should_stop() is true, even while
-    the stream is stalled between chunks. The stream is read and closed on its own daemon thread:
-    a stalled read then holds that thread until the provider's read timeout, not a chat thread
-    (a session has five) and not the turn that the user already interrupted."""
+    the stream is stalled between chunks. The stream is read and closed on its own daemon thread,
+    so a stalled read holds neither a chat thread (a session has five) nor the interrupted turn;
+    a stream that can hang_up() is hung up, which frees that thread too."""
     items = queue.Queue()
     abandoned = threading.Event()  # the reader stopped consuming (cancelled, or raised)
 
@@ -116,6 +116,9 @@ def _abortable_stream(stream, should_stop, poll_s=0.1):
             yield item
     finally:
         abandoned.set()
+        hang_up = getattr(stream, "hang_up", None)
+        if hang_up is not None:
+            hang_up()
 
 
 _JSON_ESCAPES = {'"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}

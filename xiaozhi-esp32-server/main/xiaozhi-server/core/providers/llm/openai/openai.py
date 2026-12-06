@@ -1,3 +1,5 @@
+import socket
+import threading
 import httpx
 import openai
 from openai.types import CompletionUsage
@@ -17,6 +19,59 @@ THINKING_DISABLED_DOMAINS = {
     "moonshot.ai": {"thinking": {"type": "disabled"}},  # Kimi K2.5 quốc tế: tắt thinking -> nhanh ~2s (cần temperature=0.6)
     "volces.com": {"thinking": {"type": "disabled"}},
 }
+
+_thread_call = threading.local()  # the _Call whose request this thread is making
+
+
+def _note_socket(event, info):
+    if event == "connection.connect_tcp.complete":
+        call = getattr(_thread_call, "call", None)
+        if call is not None:
+            call.connected(info["return_value"].get_extra_info("socket"))
+
+
+def _trace_request(request):
+    request.extensions["trace"] = _note_socket
+
+
+class _Call:
+    """One streamed completion. hang_up(), from any thread, ends it at once: shutting the socket
+    down is the only thing that frees a read blocked on a router that has not answered yet
+    (closing the stream from another thread does not). The client opens a connection per
+    request, so the socket is known before the first byte comes back."""
+
+    def __init__(self, open_stream, parse):
+        self._open, self._parse = open_stream, parse
+        self._socket = None
+        self._hung_up = False
+
+    def __iter__(self):
+        _thread_call.call = self
+        try:
+            stream = self._open()
+        finally:
+            _thread_call.call = None
+        try:
+            if not self._hung_up:
+                yield from self._parse(stream)
+        finally:
+            stream.close()
+
+    def connected(self, sock):
+        self._socket = sock
+        if self._hung_up:
+            self._shutdown()
+
+    def hang_up(self):
+        self._hung_up = True
+        if self._socket is not None:
+            self._shutdown()
+
+    def _shutdown(self):
+        try:
+            self._socket.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 class LLMProvider(LLMProviderBase):
@@ -70,7 +125,16 @@ class LLMProvider(LLMProviderBase):
         model_key_msg = check_model_key("LLM", self.api_key)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
-        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout)
+        self.client = openai.OpenAI(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=custom_timeout,
+            http_client=httpx.Client(
+                timeout=custom_timeout,
+                limits=httpx.Limits(max_keepalive_connections=0),
+                event_hooks={"request": [_trace_request]},
+            ),
+        )
 
     @staticmethod
     def normalize_dialogue(dialogue):
@@ -114,10 +178,8 @@ class LLMProvider(LLMProviderBase):
         # 禁用思考模式
         self._apply_thinking_disabled(request_params)
 
-        responses = self.client.chat.completions.create(**request_params)
-
-        is_active = True
-        try:            
+        def text(responses):
+            is_active = True
             for chunk in responses:
                 try:
                     delta = chunk.choices[0].delta if getattr(chunk, "choices", None) else None
@@ -133,8 +195,8 @@ class LLMProvider(LLMProviderBase):
                         content = content.split("</think>")[-1]
                     if is_active:
                         yield content
-        finally:
-            responses.close()
+
+        return _Call(lambda: self.client.chat.completions.create(**request_params), text)
 
     def response_with_functions(self, session_id, dialogue, functions=None, **kwargs):
         dialogue = self.normalize_dialogue(dialogue)
@@ -160,9 +222,7 @@ class LLMProvider(LLMProviderBase):
         # 禁用思考模式
         self._apply_thinking_disabled(request_params)
 
-        stream = self.client.chat.completions.create(**request_params)
-
-        try:
+        def text_and_tools(stream):
             for chunk in stream:
                 if getattr(chunk, "choices", None):
                     delta = chunk.choices[0].delta
@@ -176,5 +236,5 @@ class LLMProvider(LLMProviderBase):
                         f"输出 {getattr(usage_info, 'completion_tokens', '未知')}，"
                         f"共计 {getattr(usage_info, 'total_tokens', '未知')}"
                     )
-        finally:
-            stream.close()
+
+        return _Call(lambda: self.client.chat.completions.create(**request_params), text_and_tools)
