@@ -5,7 +5,6 @@ import os
 import yaml
 from config.config_loader import get_project_dir
 from config.manage_api_client import generate_and_save_chat_summary
-import asyncio
 from core.utils.util import check_model_key
 
 

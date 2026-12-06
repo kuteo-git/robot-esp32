@@ -51,7 +51,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 import uvicorn
 
-from _logsetup import make_logger, install_request_logging
+from _logsetup import install_request_logging
 
 PORT = int(os.environ.get("NEWS_PORT", "8014"))
 CACHE_DIR = os.environ.get("NEWS_CACHE_DIR", "/tmp/robot-news-cache")

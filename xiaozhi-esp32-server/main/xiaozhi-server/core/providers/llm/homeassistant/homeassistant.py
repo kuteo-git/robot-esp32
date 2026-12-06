@@ -1,5 +1,4 @@
 import requests
-from requests.exceptions import RequestException
 from config.logger import setup_logging
 from core.providers.llm.base import LLMProviderBase
 

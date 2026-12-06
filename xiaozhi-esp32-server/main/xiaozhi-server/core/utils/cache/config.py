@@ -3,7 +3,7 @@
 """
 
 from enum import Enum
-from typing import Dict, Any, Optional
+from typing import Optional
 from dataclasses import dataclass
 from .strategies import CacheStrategy
 

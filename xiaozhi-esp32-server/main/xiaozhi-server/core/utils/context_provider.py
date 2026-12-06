@@ -1,5 +1,5 @@
 import httpx
-from typing import Dict, Any, List
+from typing import Dict, Any
 from config.logger import setup_logging
 
 TAG = __name__

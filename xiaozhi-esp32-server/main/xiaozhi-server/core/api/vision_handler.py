@@ -1,7 +1,6 @@
 import json
 import copy
 from aiohttp import web
-from config.logger import setup_logging
 from core.api.base_handler import BaseHandler
 from core.utils.util import get_vision_url, is_valid_image_file
 from core.utils.vllm import create_instance

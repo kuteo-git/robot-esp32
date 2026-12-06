@@ -10,7 +10,6 @@ from urllib import parse
 from datetime import datetime
 from config.logger import setup_logging
 from core.providers.tts.base import TTSProviderBase
-from core.utils.tts import convert_percentage_to_range
 
 
 TAG = __name__

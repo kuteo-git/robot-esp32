@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from ddgs import DDGS
 import uvicorn
 
-from _logsetup import make_logger, install_request_logging
+from _logsetup import install_request_logging
 
 CONTENT_LEN = int(os.environ.get("SEARCH_CONTENT_LEN", "1200"))  # truncate the content fetched per page
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}

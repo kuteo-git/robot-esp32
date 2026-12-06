@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, StreamingResponse
 import uvicorn
 
-from _logsetup import make_logger, install_request_logging
+from _logsetup import install_request_logging
 
 PORT = int(os.environ.get("LOGWEB_PORT", "8009"))
 # services/ is a sibling of xiaozhi-esp32-server/ at the repo root -> resolve relative to this file.

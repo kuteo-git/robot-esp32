@@ -12,7 +12,7 @@ Public on 0.0.0.0:8013. Log: stdout (view via the bundled log viewer, services/l
 """
 import os
 import datetime
-from datetime import date, datetime as dt
+from datetime import date
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse

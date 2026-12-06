@@ -4,7 +4,6 @@ import dashscope
 from dashscope import Application
 from core.providers.llm.base import LLMProviderBase
 from core.utils.util import check_model_key
-import time
 
 TAG = __name__
 logger = setup_logging()

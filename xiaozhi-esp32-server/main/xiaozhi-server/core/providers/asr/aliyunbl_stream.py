@@ -3,7 +3,7 @@ import uuid
 import asyncio
 import websockets
 import opuslib_next
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler

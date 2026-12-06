@@ -1,6 +1,5 @@
 from config.logger import setup_logging
 from openai import OpenAI
-import json
 from core.providers.llm.base import LLMProviderBase
 
 TAG = __name__

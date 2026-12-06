@@ -5,7 +5,6 @@ import hashlib
 import asyncio
 import websockets
 import opuslib_next
-import gc
 from time import mktime
 from datetime import datetime
 from urllib.parse import urlencode
