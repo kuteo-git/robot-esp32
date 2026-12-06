@@ -132,6 +132,7 @@ class LLMProvider(LLMProviderBase):
             http_client=httpx.Client(
                 timeout=custom_timeout,
                 limits=httpx.Limits(max_keepalive_connections=0),
+                follow_redirects=True,
                 event_hooks={"request": [_trace_request]},
             ),
         )
