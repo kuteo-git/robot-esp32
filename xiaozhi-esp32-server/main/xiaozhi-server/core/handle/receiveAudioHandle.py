@@ -13,6 +13,22 @@ from core.handle.sendAudioHandle import send_stt_message, SentenceType
 
 TAG = __name__
 
+# How long a question waits for the session's components (tools, prompt) built after connect.
+COMPONENTS_WAIT_S = 5.0
+
+
+async def _wait_for_components(conn):
+    """The 06:30 alarm types its command right after hello. Handled before the tools exist,
+    it fell through to a plain LLM turn and the bulletin was not read."""
+    ready = getattr(conn, "components_ready", None)
+    if ready is None or ready.is_set():
+        return
+    deadline = time.monotonic() + COMPONENTS_WAIT_S
+    while not ready.is_set() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    if not ready.is_set():
+        conn.logger.bind(tag=TAG).warning("Session components not ready, handling the question anyway")
+
 
 async def handleAudioMessage(conn: "ConnectionHandler", audio):
     # 当前片段是否有人说话
@@ -79,6 +95,8 @@ async def startToChat(conn: "ConnectionHandler", text):
     # manual 模式下不打断正在播放的内容
     if conn.client_is_speaking and conn.client_listen_mode != "manual":
         await handleAbortMessage(conn)
+
+    await _wait_for_components(conn)
 
     # 首先进行意图分析，使用实际文本内容
     intent_handled = await handle_user_intent(conn, actual_text)

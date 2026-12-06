@@ -121,6 +121,8 @@ class ConnectionHandler:
         self.loop = None  # 在 handle_connection 中获取运行中的事件循环
         self.stop_event = threading.Event()
         self.executor = ThreadPoolExecutor(max_workers=5)
+        # Set once _initialize_components has finished (or given up); questions wait on it.
+        self.components_ready = threading.Event()
 
         # 添加上报线程池
         self.report_queue = queue.Queue()
@@ -489,6 +491,12 @@ class ConnectionHandler:
             )
 
     def _initialize_components(self):
+        try:
+            self._build_components()
+        finally:
+            self.components_ready.set()
+
+    def _build_components(self):
         try:
             if self.tts is None:
                 self.tts = self._initialize_tts()
