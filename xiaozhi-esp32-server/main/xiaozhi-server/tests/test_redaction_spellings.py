@@ -1,4 +1,4 @@
-"""F6: redacted() masks only the exact lower-cased key names in SECRET_KEYS.
+"""F6: redacted() must mask every common spelling of a secret key, not only exact names.
 
 A hello or handshake that spells the same secret "api-key", "apiToken", "authToken", "x-auth-token",
 "auth_token", "bearer" or "client_secret" is logged in clear at INFO, and the log is served
@@ -6,10 +6,9 @@ unauthenticated on the LAN (services/log_web.py). The R1's own hello uses "api_k
 today's household is unaffected; this is a hardening gap in the R12 fix (d50e3e2).
 
 Run from the xiaozhi-server dir: python tests/qa_failing/f6_redaction_misses_spelling_variants.py
-Exits non-zero while the bug exists.
 """
 import os, sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from core.utils.util import redacted
 
 S = "s3cr3t"

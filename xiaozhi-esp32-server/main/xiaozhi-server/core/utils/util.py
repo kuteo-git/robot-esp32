@@ -32,14 +32,20 @@ def get_local_ip():
 
 # A device's hello carries its HA token and its LLM key, and its handshake may carry a bearer
 # token or a cookie; the log keeps everything else.
-SECRET_KEYS = {"api_key", "apikey", "token", "access_token", "refresh_token", "password", "secret",
-               "authorization", "proxy-authorization", "cookie", "x-api-key"}
+# A key is a secret when, lowercased with everything but letters and digits dropped, it ends with
+# one of these: "api-key", "X-Auth-Token", "client_secret" and "Proxy-Authorization" all do.
+SECRET_ENDINGS = ("apikey", "token", "secret", "password", "passwd", "authorization", "cookie", "bearer")
+
+
+def is_secret_key(key):
+    name = "".join(c for c in str(key).lower() if c.isalnum())
+    return name.endswith(SECRET_ENDINGS)
 
 
 def redacted(value):
     """A copy of a parsed message or a header dict, fit for the log: every secret's value replaced."""
     if isinstance(value, dict):
-        return {k: "***" if str(k).lower() in SECRET_KEYS and v else redacted(v) for k, v in value.items()}
+        return {k: "***" if is_secret_key(k) and v else redacted(v) for k, v in value.items()}
     if isinstance(value, list):
         return [redacted(v) for v in value]
     return value
