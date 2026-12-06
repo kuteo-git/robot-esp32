@@ -40,6 +40,10 @@ looks_like_hallucination = _load()
     "phát video tiếp theo",
     "cảm ơn nha",
     "theo dõi thời tiết giúp tao",
+    "đăng ký kênh Sơn Tùng giúp tao",
+    "subscribe kênh này đi",
+    "mở mấy kênh tao đã subscribe",
+    "đăng kí kênh VTV24 cho tao",
 ])
 def test_ordinary_speech_is_kept(said):
     assert not looks_like_hallucination(said), said
@@ -54,6 +58,8 @@ def test_ordinary_speech_is_kept(said):
     "Phụ đề được thực hiện bởi Ghiền Mì Gõ",
     "Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn",
     "cảm ơn các bạn đã xem video và hẹn gặp lại các bạn",
+    "Nhớ subscribe để ủng hộ kênh nha",
+    "Đăng ký kênh để không bỏ lỡ video mới",
     "Thanks for watching!",
     "",
     "...",

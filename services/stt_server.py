@@ -49,10 +49,13 @@ VAD_ENABLED = os.environ.get("STT_VAD", "1") == "1"
 VAD_THRESHOLD = float(os.environ.get("STT_VAD_THRESHOLD", "0.5"))
 
 # A transcript holding any of these is a YouTube outro the model invents on silence or noise, not a
-# command. Whole outro phrases only: bare "hẹn gặp lại", "phụ đề", "cho kênh" or "bấm chuông" also
-# dropped "tạm biệt, hẹn gặp lại nha", "mở phụ đề lên" and "bấm chuông cửa".
+# command. Whole outro phrases only: bare "hẹn gặp lại", "phụ đề", "cho kênh", "bấm chuông",
+# "subscribe" or "đăng ký kênh" also dropped "tạm biệt, hẹn gặp lại nha", "mở phụ đề lên",
+# "bấm chuông cửa" and "đăng ký kênh Sơn Tùng giúp tao".
 HALLUCINATION_MARKERS = [
-    "ghiền mì gõ", "subscribe", "đăng ký kênh", "đăng kí kênh",
+    "ghiền mì gõ", "hãy subscribe", "nhớ subscribe", "subscribe cho kênh", "subscribe để",
+    "hãy đăng ký kênh", "hãy đăng kí kênh", "nhớ đăng ký kênh", "nhớ đăng kí kênh",
+    "đăng ký kênh để", "đăng kí kênh để",
     "đăng ký cho kênh", "đăng kí cho kênh", "ủng hộ cho kênh", "theo dõi và ủng hộ",
     "lalaschool", "la la school",
     "cảm ơn các bạn đã xem", "cảm ơn các bạn đã theo dõi", "cảm ơn đã xem",
