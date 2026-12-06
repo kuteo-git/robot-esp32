@@ -41,8 +41,9 @@ class LLMProvider(LLMProviderBase):
             # 兼容旧的单一超时配置（整数或浮点数）
             custom_timeout = httpx.Timeout(timeout_config)
         else:
-            # 未配置或配置无效，使用默认值
-            custom_timeout = httpx.Timeout(300)
+            # Not configured: bounded, so a stalled provider gives the turn back (and the user
+            # hears the error line) instead of holding it for five minutes.
+            custom_timeout = httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0)
 
         param_defaults = {
             "max_tokens": int,

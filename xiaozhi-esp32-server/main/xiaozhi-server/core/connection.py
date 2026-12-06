@@ -72,6 +72,52 @@ DIRECT_ANSWER_TOOL = {
 }
 
 
+_STREAM_END = object()
+
+
+def _abortable_stream(stream, should_stop, poll_s=0.1):
+    """Yield from a blocking LLM stream, but give up as soon as should_stop() is true, even while
+    the stream is stalled between chunks. The stream is read and closed on its own daemon thread:
+    a stalled read then holds that thread until the provider's read timeout, not a chat thread
+    (a session has five) and not the turn that the user already interrupted."""
+    items = queue.Queue()
+    abandoned = threading.Event()  # the reader stopped consuming (cancelled, or raised)
+
+    def pump():
+        try:
+            for item in stream:
+                items.put((None, item))
+                if abandoned.is_set() or should_stop():
+                    break
+        except BaseException as e:
+            items.put((e, None))
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                try:
+                    close()
+                except Exception:
+                    pass
+            items.put((None, _STREAM_END))
+
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        while True:
+            try:
+                error, item = items.get(timeout=poll_s)
+            except queue.Empty:
+                if should_stop():
+                    return
+                continue
+            if error is not None:
+                raise error
+            if item is _STREAM_END:
+                return
+            yield item
+    finally:
+        abandoned.set()
+
+
 class ConnectionHandler:
     def __init__(
             self,
@@ -951,7 +997,13 @@ class ConnectionHandler:
             self._end_turn_with_error(sentence_id, depth=0)
             return None
         finally:
-            self.tts.stop_thinking_loop()
+            # A newer turn has its own thinking sound; this one's exit must not stop it.
+            if self.sentence_id == sentence_id:
+                self.tts.stop_thinking_loop()
+
+    def _turn_cancelled(self, sentence_id):
+        """The user interrupted this turn, or a newer turn (barge-in, a new question) took over."""
+        return self.client_abort or self.sentence_id != sentence_id
 
     def _end_turn_with_error(self, sentence_id, depth):
         """Speak the error line for a failed LLM pass and, for the top-level pass, close the
@@ -1082,8 +1134,10 @@ class ConnectionHandler:
         content_arguments = ""
         emotion_flag = True
         try:
-            for response in llm_responses:
-                if self.client_abort:
+            for response in _abortable_stream(
+                llm_responses, lambda: self._turn_cancelled(current_sentence_id)
+            ):
+                if self._turn_cancelled(current_sentence_id):
                     break
                 if self.intent_type == "function_call" and functions is not None:
                     content, tools_call = response
@@ -1151,6 +1205,11 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {e}")
             self._end_turn_with_error(current_sentence_id, depth)
             return
+        if self.sentence_id != current_sentence_id:
+            # A newer turn took over mid-stream. Anything written now would land after its
+            # question in the dialogue; its own turn opens and closes the device.
+            self.logger.bind(tag=TAG).info("Turn superseded during the LLM stream, dropping it")
+            return None
         # 处理function call
         if tool_call_flag:
             bHasError = False

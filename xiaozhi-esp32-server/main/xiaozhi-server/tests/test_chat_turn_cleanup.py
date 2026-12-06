@@ -25,9 +25,17 @@ class _TTS:
 class _ConnOK:
     def __init__(self):
         self.tts = _TTS()
+        self.sentence_id = None
 
     def chat(self, query, sentence_id=None):
+        self.sentence_id = sentence_id
         return "ok:" + query
+
+
+class _ConnSuperseded(_ConnOK):
+    def chat(self, query, sentence_id=None):
+        self.sentence_id = "newer turn"
+        return None
 
 
 class _ConnRaise:
@@ -50,6 +58,10 @@ def run():
     result = ConnectionHandler.chat_turn(ok, "hi")
     assert result == "ok:hi"
     assert ok.tts.stopped is True, "stop_thinking_loop must run on normal return"
+
+    old = _ConnSuperseded()
+    ConnectionHandler.chat_turn(old, "hi")
+    assert old.tts.stopped is False, "a superseded turn must not stop the newer turn's thinking sound"
 
     bad = _ConnRaise()
     assert ConnectionHandler.chat_turn(bad, "hi") is None
