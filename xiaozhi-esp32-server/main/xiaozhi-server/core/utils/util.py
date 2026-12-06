@@ -30,6 +30,21 @@ def get_local_ip():
         return "127.0.0.1"
 
 
+# A device's hello carries its HA token and its LLM key, and its handshake may carry a bearer
+# token or a cookie; the log keeps everything else.
+SECRET_KEYS = {"api_key", "apikey", "token", "access_token", "refresh_token", "password", "secret",
+               "authorization", "proxy-authorization", "cookie", "x-api-key"}
+
+
+def redacted(value):
+    """A copy of a parsed message or a header dict, fit for the log: every secret's value replaced."""
+    if isinstance(value, dict):
+        return {k: "***" if str(k).lower() in SECRET_KEYS and v else redacted(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redacted(v) for v in value]
+    return value
+
+
 def is_private_ip(ip_addr):
     """True for an address that only means something inside this network: RFC 1918, loopback,
     link-local, IPv6 unique-local, and an IPv4 address mapped into IPv6."""

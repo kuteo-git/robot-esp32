@@ -6,21 +6,9 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.handle.textMessageHandlerRegistry import TextMessageHandlerRegistry
 from websockets.exceptions import ConnectionClosed
+from core.utils.util import redacted
 
 TAG = __name__
-
-# A device's hello carries its HA token and its LLM key; the log keeps everything else.
-SECRET_KEYS = {"api_key", "apikey", "token", "access_token", "refresh_token", "password", "secret",
-               "authorization"}
-
-
-def redacted(value):
-    """A copy of a parsed message, fit for the log: every secret field's value replaced."""
-    if isinstance(value, dict):
-        return {k: "***" if str(k).lower() in SECRET_KEYS and v else redacted(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [redacted(v) for v in value]
-    return value
 
 
 class TextMessageProcessor:

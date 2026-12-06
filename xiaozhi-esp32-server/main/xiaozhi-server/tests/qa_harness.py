@@ -429,8 +429,8 @@ class QAServer:
             mod.load_provider = f
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    async def connect(self, hello=None, device_id="aa:bb:cc:00:00:01", hello_wait=True):
-        dev = Device(f"ws://127.0.0.1:{self.port}/xiaozhi/v1/", device_id)
+    async def connect(self, hello=None, device_id="aa:bb:cc:00:00:01", hello_wait=True, headers=None):
+        dev = Device(f"ws://127.0.0.1:{self.port}/xiaozhi/v1/", device_id, headers)
         await dev.open()
         if hello is not False:
             await dev.hello(hello)
@@ -454,9 +454,10 @@ R1_HELLO = {
 class Device:
     """A websocket client that behaves like the R1's app."""
 
-    def __init__(self, url, device_id):
+    def __init__(self, url, device_id, headers=None):
         self.url = url
         self.device_id = device_id
+        self.headers = headers or {}
         self.ws = None
         self.inbox = []  # parsed JSON dicts
         self.audio_frames = 0
@@ -468,7 +469,7 @@ class Device:
 
     async def open(self):
         self.ws = await websockets.connect(
-            self.url, additional_headers={"device-id": self.device_id, "client-id": "qa"},
+            self.url, additional_headers={"device-id": self.device_id, "client-id": "qa", **self.headers},
             max_size=None)
         self._cv = asyncio.Condition()
         self._reader = asyncio.create_task(self._read())

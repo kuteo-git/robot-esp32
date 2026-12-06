@@ -10,7 +10,7 @@ from typing import Dict, List, Tuple
 from aiohttp import web
 
 from core.auth import AuthManager
-from core.utils.util import get_local_ip, get_vision_url
+from core.utils.util import get_local_ip, get_vision_url, redacted
 from core.api.base_handler import BaseHandler
 
 TAG = __name__
@@ -152,7 +152,7 @@ class OTAHandler(BaseHandler):
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA Request method: {request.method}")
-            self.logger.bind(tag=TAG).debug(f"OTA Request headers: {request.headers}")
+            self.logger.bind(tag=TAG).debug(f"OTA Request headers: {redacted(dict(request.headers))}")
             self.logger.bind(tag=TAG).debug(f"OTA Request data: {data}")
 
             device_id = request.headers.get("device-id", "")
