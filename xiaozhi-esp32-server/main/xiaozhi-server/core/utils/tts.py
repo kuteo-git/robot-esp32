@@ -98,8 +98,9 @@ class MarkdownCleaner:
     REGEXES = [
         (re.compile(r'```.*?```', re.DOTALL), ''),  # 代码块
         (re.compile(r'^#+\s*', re.MULTILINE), ''),  # 标题
-        (re.compile(r'(\*\*|__)(.*?)\1'), r'\2'),  # 粗体
-        (re.compile(r'(\*|_)(?=\S)(.*?)(?<=\S)\1'), r'\2'),  # 斜体
+        # Emphasis only at word edges, so snake_case_name and 2*3*4 are left alone.
+        (re.compile(r'(?<!\w)(\*\*|__)(?=\S)(.*?)(?<=\S)\1(?!\w)'), r'\2'),  # 粗体
+        (re.compile(r'(?<!\w)(\*|_)(?=\S)(.*?)(?<=\S)\1(?!\w)'), r'\2'),  # 斜体
         (re.compile(r'!\[.*?\]\(.*?\)'), ''),  # 图片
         (re.compile(r'\[(.*?)\]\(.*?\)'), r'\1'),  # 链接
         (re.compile(r'^\s*>+\s*', re.MULTILINE), ''),  # 引用

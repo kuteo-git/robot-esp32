@@ -90,8 +90,8 @@ def test_edge_trimming():
     assert f("") == ""
 
 
-def test_check_emoji_strips_newlines_and_emoji_only():
-    assert textUtils.check_emoji("a\nb 😀") == "ab "
+def test_check_emoji_strips_emoji_and_turns_newlines_into_spaces():
+    assert textUtils.check_emoji("a\nb 😀") == "a b "
 
 
 if __name__ == "__main__":

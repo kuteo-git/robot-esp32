@@ -119,4 +119,5 @@ def is_emoji(char):
 
 def check_emoji(text):
     """去除文本中的所有emoji表情"""
-    return "".join(char for char in text if not is_emoji(char) and char != "\n")
+    # A line break is a word break: dropped outright it glued "táo\n- cam" into "táo- cam".
+    return "".join(" " if char == "\n" else char for char in text if not is_emoji(char))
