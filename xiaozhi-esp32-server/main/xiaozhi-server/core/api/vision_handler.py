@@ -1,5 +1,6 @@
 import json
 import copy
+import asyncio
 from aiohttp import web
 from core.api.base_handler import BaseHandler
 from core.utils.util import get_vision_url, is_valid_image_file
@@ -28,15 +29,7 @@ class VisionHandler(BaseHandler):
 
     def _verify_auth_token(self, request) -> Tuple[bool, Optional[str]]:
         """验证认证token"""
-        # 测试模式：允许特定测试令牌或跳过验证
         auth_header = request.headers.get("Authorization", "")
-        client_id = request.headers.get("Client-Id", "")
-
-        # 允许测试客户端跳过认证
-        if client_id == "web_test_client":
-            device_id = request.headers.get("Device-Id", "test_device")
-            return True, device_id
-
         if not auth_header.startswith("Bearer "):
             return False, None
 
@@ -45,7 +38,6 @@ class VisionHandler(BaseHandler):
 
     async def handle_post(self, request):
         """处理 MCP Vision POST 请求"""
-        response = None  # khởi tạo response biến 
         try:
             # 验证token
             is_valid, token_device_id = self._verify_auth_token(request)
@@ -57,6 +49,7 @@ class VisionHandler(BaseHandler):
                     content_type="application/json",
                     status=401,
                 )
+                self._add_cors_headers(response)
                 return response
 
             # 获取请求头信息
@@ -126,7 +119,8 @@ class VisionHandler(BaseHandler):
                 vllm_type, current_config["VLLM"][select_vllm_module]
             )
 
-            result = vllm.response(question, image_base64)
+            # A blocking LLM call: off the event loop that carries every device's audio.
+            result = await asyncio.to_thread(vllm.response, question, image_base64)
 
             return_json = {
                 "success": True,
@@ -152,10 +146,8 @@ class VisionHandler(BaseHandler):
                 text=json.dumps(return_json, separators=(",", ":")),
                 content_type="application/json",
             )
-        finally:
-            if response:
-                self._add_cors_headers(response)
-            return response
+        self._add_cors_headers(response)
+        return response
 
     async def handle_get(self, request):
         """处理 MCP Vision GET 请求"""
@@ -176,6 +168,5 @@ class VisionHandler(BaseHandler):
                 text=json.dumps(return_json, separators=(",", ":")),
                 content_type="application/json",
             )
-        finally:
-            self._add_cors_headers(response)
-            return response
+        self._add_cors_headers(response)
+        return response
