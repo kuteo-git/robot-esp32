@@ -42,13 +42,13 @@ def _sc():
 
 
 def run():
-    ha = {"base_url": "http://ha.local:8123", "token": "tok", "devices": "Bếp,đèn,switch.new"}
+    ha = {"base_url": "http://10.25.113.113:8123", "token": "tok", "devices": "Bếp,đèn,switch.new"}
 
     # A) ha_config applied -> conn.config HA merged + prompt has client device (once), not the old one
     c = _Conn(_sc())
     asyncio.run(helloHandle.handleHelloMessage(c, {"type": "hello", "ha_config": ha}))
     hac = c.config["plugins"]["home_assistant"]
-    assert hac["base_url"] == "http://ha.local:8123" and hac["api_key"] == "tok"
+    assert hac["base_url"] == "http://10.25.113.113:8123" and hac["api_key"] == "tok"
     assert c.prompt.count("switch.new") == 1 and "switch.old" not in c.prompt, c.prompt
 
     # B) no ha_config -> HA config untouched

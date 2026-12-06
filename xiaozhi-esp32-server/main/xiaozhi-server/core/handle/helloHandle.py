@@ -126,7 +126,7 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
             except Exception as e:
                 conn.logger.bind(tag=TAG).warning(f"HA re-inject failed: {e}")
         else:
-            conn.logger.bind(tag=TAG).info("Client ha_config rejected (host not allowed / no base_url)")
+            conn.logger.bind(tag=TAG).warning("Client ha_config rejected (host not allowed / no base_url)")
 
     # Per-session BYO LLM: if the client sent llm_config and the server allows it, build a
     # session-scoped LLM and re-point memory/intent at it. No config -> keep the global LLM.
@@ -141,7 +141,8 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
                 conn.intent.set_llm(conn.llm)
             conn.logger.bind(tag=TAG).info("Per-session client LLM applied")
         else:
-            conn.logger.bind(tag=TAG).info(f"Client llm_config not applied: {reason}")
+            log = conn.logger.bind(tag=TAG)
+            (log.warning if reason == "host_not_allowed" else log.info)(f"Client llm_config not applied: {reason}")
 
     # Per-session BYO persona: client-supplied prompt overrides conn.config["prompt"] for this
     # session and re-runs the same enhancement pipeline (template wrap + HA device re-inject).

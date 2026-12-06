@@ -68,7 +68,7 @@ def _fake_create_instance(class_name, conf):
 def run():
     clientLlmConfig.create_instance = _fake_create_instance
 
-    valid_cfg = {"type": "openai", "base_url": "https://api.moonshot.ai/v1",
+    valid_cfg = {"type": "openai", "base_url": "http://10.25.113.151:20128/v1",
                  "model_name": "kimi-k2.6", "api_key": "sk-x"}
 
     # A) client sends llm_config, flag on -> conn.llm swapped, memory/intent re-pointed

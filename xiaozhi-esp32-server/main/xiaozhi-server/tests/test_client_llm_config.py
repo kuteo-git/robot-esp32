@@ -23,7 +23,7 @@ def run():
     # patch the factory the helper uses
     clientLlmConfig.create_instance = _fake_create_instance
 
-    valid = {"type": "openai", "base_url": "https://api.moonshot.ai/v1",
+    valid = {"type": "openai", "base_url": "http://10.25.113.151:20128/v1",
              "model_name": "kimi-k2.6", "api_key": "sk-x"}
 
     # 1. disabled by flag -> None/"disabled"
@@ -58,9 +58,14 @@ def run():
     assert inst is None and reason == "host_not_allowed", (inst, reason)
 
     # 7. host allowlist allows a listed host (and subdomains)
+    public = {**valid, "base_url": "https://api.moonshot.ai/v1"}
     inst, reason = clientLlmConfig.build_client_llm(
-        valid, {"client_config": {"enabled": True, "allow_llm": True, "allowlist": ["moonshot.ai"]}})
+        public, {"client_config": {"enabled": True, "allow_llm": True, "allowlist": ["moonshot.ai"]}})
     assert reason == "ok", (inst, reason)
+
+    # 8. no allowlist: a public host is refused (only addresses inside the house are taken)
+    inst, reason = clientLlmConfig.build_client_llm(public, {"client_config": {"enabled": True, "allow_llm": True}})
+    assert inst is None and reason == "host_not_allowed", (inst, reason)
 
     print("ALL build_client_llm TESTS PASSED")
 

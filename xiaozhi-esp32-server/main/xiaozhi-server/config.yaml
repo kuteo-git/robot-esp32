@@ -235,7 +235,7 @@ client_config:
   enabled: true        # master switch for ALL client-BYO
   allow_llm: true      # AI Model card
   allow_ha:  true      # Home Assistant card
-  allowlist: []        # shared host allowlist for ANY client base_url; empty = allow any
+  allowlist: []        # host allowlist for ANY client base_url; empty = only private/loopback addresses
 
 # 具体处理时选择的模块(The module selected for specific processing)
 selected_module:
