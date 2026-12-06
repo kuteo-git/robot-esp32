@@ -1,5 +1,6 @@
 import re
 import os
+import ipaddress
 import json
 import copy
 import wave
@@ -30,47 +31,15 @@ def get_local_ip():
 
 
 def is_private_ip(ip_addr):
-    """
-    Check if an IP address is a private IP address (compatible with IPv4 and IPv6).
-
-    @param {string} ip_addr - The IP address to check.
-    @return {bool} True if the IP address is private, False otherwise.
-    """
+    """True for an address that only means something inside this network: RFC 1918, loopback,
+    link-local, IPv6 unique-local, and an IPv4 address mapped into IPv6."""
     try:
-        # Validate IPv4 or IPv6 address format
-        if not re.match(
-            r"^(\d{1,3}\.){3}\d{1,3}$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$", ip_addr
-        ):
-            return False  # Invalid IP address format
-
-        # IPv4 private address ranges
-        if "." in ip_addr:  # IPv4 address
-            ip_parts = list(map(int, ip_addr.split(".")))
-            if ip_parts[0] == 10:
-                return True  # 10.0.0.0/8 range
-            elif ip_parts[0] == 172 and 16 <= ip_parts[1] <= 31:
-                return True  # 172.16.0.0/12 range
-            elif ip_parts[0] == 192 and ip_parts[1] == 168:
-                return True  # 192.168.0.0/16 range
-            elif ip_addr == "127.0.0.1":
-                return True  # Loopback address
-            elif ip_parts[0] == 169 and ip_parts[1] == 254:
-                return True  # Link-local address 169.254.0.0/16
-            else:
-                return False  # Not a private IPv4 address
-        else:  # IPv6 address
-            ip_addr = ip_addr.lower()
-            if ip_addr.startswith("fc00:") or ip_addr.startswith("fd00:"):
-                return True  # Unique Local Addresses (FC00::/7)
-            elif ip_addr == "::1":
-                return True  # Loopback address
-            elif ip_addr.startswith("fe80:"):
-                return True  # Link-local unicast addresses (FE80::/10)
-            else:
-                return False  # Not a private IPv6 address
-
-    except (ValueError, IndexError):
-        return False  # IP address format error or insufficient segments
+        ip = ipaddress.ip_address(str(ip_addr).strip())
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
 def get_ip_info(ip_addr, logger):
@@ -83,9 +52,10 @@ def get_ip_info(ip_addr, logger):
         if cached_ip_info is not None:
             return cached_ip_info
 
-        # 缓存未命中，调用API
+        # A LAN address has no public location. Asking with an empty ip looked up the house's
+        # public IP at a site in China, and a slow answer held the session's start for seconds.
         if is_private_ip(ip_addr):
-            ip_addr = ""
+            return {}
         url = f"https://whois.pconline.com.cn/ipJson.jsp?json=true&ip={ip_addr}"
         # Timeout is NOT optional here: this runs inline while the hello handshake is being
         # processed, and the default (none) means "block until the OS gives up". Observed for real:

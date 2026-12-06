@@ -149,7 +149,9 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
     if isinstance(custom_prompt, str) and custom_prompt.strip():
         try:
             conn.config["prompt"] = custom_prompt
-            conn._init_prompt_enhancement(base_prompt=custom_prompt)
+            # Off the event loop: the rebuild can wait on lookups (weather, context
+            # providers), and every device's audio runs on this loop.
+            await asyncio.to_thread(conn._init_prompt_enhancement, base_prompt=custom_prompt)
             conn.logger.bind(tag=TAG).info("Per-session client prompt applied")
         except Exception as e:
             conn.logger.bind(tag=TAG).warning(f"Custom prompt apply failed: {e}")

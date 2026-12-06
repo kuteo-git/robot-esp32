@@ -151,15 +151,14 @@ class PromptManager:
             from core.utils.util import get_ip_info
 
             ip_info = get_ip_info(client_ip, self.logger)
-            city = ip_info.get("city", "未知位置")
-            location = f"{city}"
+            location = ip_info.get("city") or ""
 
             # 存入缓存
             self.cache_manager.set(self.CacheType.LOCATION, client_ip, location)
             return location
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"Failed to get location info: {e}")
-            return "未知位置"
+            return ""
 
     def _get_weather_info(self, conn: "ConnectionHandler", location: str) -> str:
         """获取天气信息"""
@@ -200,11 +199,7 @@ class PromptManager:
                 # 获取位置信息（使用全局缓存）
                 local_address = self._get_location_info(client_ip)
 
-            if (
-                self.base_prompt_template
-                and "weather_info" in self.base_prompt_template
-                and local_address
-            ):
+            if self.base_prompt_template and "weather_info" in self.base_prompt_template:
                 # 获取天气信息（使用全局缓存）
                 self._get_weather_info(conn, local_address)
 
@@ -244,12 +239,11 @@ class PromptManager:
                     self.cache_manager.get(self.CacheType.LOCATION, client_ip) or ""
                 )
 
-                # 获取天气信息（从全局缓存）
-                if local_address:
-                    weather_info = (
-                        self.cache_manager.get(self.CacheType.WEATHER, local_address)
-                        or ""
-                    )
+                # The house's weather service answers for the house, location or not.
+                weather_info = (
+                    self.cache_manager.get(self.CacheType.WEATHER, local_address)
+                    or ""
+                )
 
             # 获取TTS选择的语言，默认值为中文
             language = (
