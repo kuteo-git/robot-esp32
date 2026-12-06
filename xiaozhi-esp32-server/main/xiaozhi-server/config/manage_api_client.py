@@ -262,6 +262,3 @@ async def lookup_address_book(caller_mac: str, nickname: str) -> Optional[Dict]:
 def init_service(config):
     ManageApiClient(config)
 
-
-def manage_api_http_safe_close():
-    ManageApiClient.safe_close()

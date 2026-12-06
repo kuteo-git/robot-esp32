@@ -51,9 +51,6 @@ TAG = __name__
 auto_import_modules("plugins_func.functions")
 
 
-class TTSException(RuntimeError):
-    pass
-
 # direct_answer 虚拟工具定义
 # 不是真实工具，是路由机制：将"调不调工具"的二选一变为"调哪个"的多选，防止小模型误触发真实工具
 DIRECT_ANSWER_TOOL = {

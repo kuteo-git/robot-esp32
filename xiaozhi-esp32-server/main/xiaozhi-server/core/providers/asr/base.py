@@ -232,9 +232,6 @@ class ASRProviderBase(ABC):
         temp_path: Optional[str]
         """临时WAV文件路径"""
 
-    def get_current_artifacts(self) -> Optional["ASRProviderBase.AudioArtifacts"]:
-        return self._current_artifacts
-
     def requires_file(self) -> bool:
         """是否需要文件输入"""
         return False

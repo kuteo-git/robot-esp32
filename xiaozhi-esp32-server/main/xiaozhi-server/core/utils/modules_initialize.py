@@ -128,24 +128,3 @@ def initialize_asr(config):
     logger.bind(tag=TAG).info("ASR Module init complete")
     return new_asr
 
-
-def initialize_voiceprint(asr_instance, config):
-    """初始化声纹识别功能"""
-    voiceprint_config = config.get("voiceprint")
-    if not voiceprint_config:
-        return False  
-
-    # 应用配置
-    if not voiceprint_config.get("url") or not voiceprint_config.get("speakers"):
-        logger.bind(tag=TAG).warning("Voiceprint recognition config incomplete")
-        return False
-        
-    try:
-        asr_instance.init_voiceprint(voiceprint_config)
-        logger.bind(tag=TAG).info("ASR Module voiceprint recognition dynamically enabled")
-        logger.bind(tag=TAG).info(f"Configured speaker count: {len(voiceprint_config['speakers'])}")
-        return True
-    except Exception as e:
-        logger.bind(tag=TAG).error(f"Failed to dynamically init voiceprint recognition: {str(e)}")
-        return False
-

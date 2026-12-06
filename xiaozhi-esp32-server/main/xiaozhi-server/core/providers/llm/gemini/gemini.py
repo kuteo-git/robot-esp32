@@ -202,12 +202,3 @@ class LLMProvider(LLMProviderBase):
                 yield None, None  # function‑mode 结束，返回哑包
 
     # 关闭stream，预留后续打断对话功能的功能方法，官方文档推荐打断对话要关闭上一个流，可以有效减少配额计费和资源占用
-    @staticmethod
-    def _safe_finish_stream(stream: GenerateContentResponse):
-        if hasattr(stream, "resolve"):
-            stream.resolve()  # Gemini SDK version ≥ 0.5.0
-        elif hasattr(stream, "close"):
-            stream.close()  # Gemini SDK version < 0.5.0
-        else:
-            for _ in stream:  # 兜底耗尽
-                pass

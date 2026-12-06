@@ -37,10 +37,3 @@ def load_schedule(device_id):
     except Exception:
         return None
 
-
-def enabled_category_order(cfg: dict):
-    """[cfg["categories"]] is an ORDERED list of {"key":..., "enabled": bool} -- list order IS
-    playback order (the control-panel's up/down reorder writes it back in the order to play)."""
-    if not cfg:
-        return []
-    return [c["key"] for c in cfg.get("categories", []) if c.get("enabled") and c.get("key")]

@@ -43,7 +43,3 @@ class TextMessageHandlerRegistry:
     def get_handler(self, message_type: str) -> Optional[TextMessageHandler]:
         """获取消息处理器"""
         return self._handlers.get(message_type)
-
-    def get_supported_types(self) -> list:
-        """获取支持的消息类型"""
-        return list(self._handlers.keys())

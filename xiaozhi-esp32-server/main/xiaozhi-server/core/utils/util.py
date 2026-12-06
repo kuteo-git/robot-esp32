@@ -108,12 +108,6 @@ def get_ip_info(ip_addr, logger):
         return {}
 
 
-def write_json_file(file_path, data):
-    """将数据写入 JSON 文件"""
-    with open(file_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=4)
-
-
 def remove_punctuation_and_length(text):
     # 全角符号和半角符号的Unicode范围
     full_width_punctuations = (

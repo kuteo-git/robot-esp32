@@ -127,11 +127,6 @@ class UnifiedToolHandler:
         self.logger.info(f"Currently supported function list: {func_names}")
         return func_names
 
-    def upload_functions_desc(self):
-        """刷新函数描述列表"""
-        self.tool_manager.refresh_tools()
-        self.logger.info("Function description list refreshed")
-
     def has_tool(self, tool_name: str) -> bool:
         """检查是否有指定工具"""
         return self.tool_manager.has_tool(tool_name)

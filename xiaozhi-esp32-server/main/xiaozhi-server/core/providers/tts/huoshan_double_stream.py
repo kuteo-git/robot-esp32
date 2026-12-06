@@ -670,15 +670,6 @@ class TTSProvider(TTSProviderBase):
             response.payload, offset = self.read_res_payload(res, offset)
         return response
 
-    async def start_connection(self):
-        header = Header(
-            message_type=FULL_CLIENT_REQUEST,
-            message_type_specific_flags=MsgTypeFlagWithEvent,
-        ).as_bytes()
-        optional = Optional(event=EVENT_Start_Connection).as_bytes()
-        payload = str.encode("{}")
-        return await self.send_event(self.ws, header, optional, payload)
-
     def print_response(self, res, tag_msg: str):
         logger.bind(tag=TAG).debug(f"===>{tag_msg} header:{res.header.__dict__}")
         logger.bind(tag=TAG).debug(f"===>{tag_msg} optional:{res.optional.__dict__}")

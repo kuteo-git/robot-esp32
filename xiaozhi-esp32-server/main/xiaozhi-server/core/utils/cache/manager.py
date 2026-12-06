@@ -161,26 +161,6 @@ class GlobalCacheManager:
         with self._locks[cache_name]:
             self._caches[cache_name].clear()
 
-    def invalidate_pattern(
-        self, cache_type: CacheType, pattern: str, namespace: str = ""
-    ) -> int:
-        """按模式失效缓存条目"""
-        cache_name = self._get_cache_name(cache_type, namespace)
-
-        if cache_name not in self._caches:
-            return 0
-
-        cache = self._caches[cache_name]
-        deleted_count = 0
-
-        with self._locks[cache_name]:
-            keys_to_delete = [key for key in cache.keys() if pattern in key]
-            for key in keys_to_delete:
-                del cache[key]
-                deleted_count += 1
-
-        return deleted_count
-
     def _cleanup_expired(self, cache_name: str) -> int:
         """清理过期条目"""
         if cache_name not in self._caches:
