@@ -558,6 +558,9 @@ class TTSProviderBase(ABC):
                             self._process_audio_file_stream(
                                 tts_file, callback=self.handle_opus
                             )
+                if getattr(message, "on_reached", None):
+                    self._process_remaining_text_stream(opus_handler=self.handle_opus)
+                    message.on_reached()
                 if message.sentence_type == SentenceType.LAST:
                     self._process_remaining_text_stream(opus_handler=self.handle_opus)
                     self.tts_audio_queue.put(

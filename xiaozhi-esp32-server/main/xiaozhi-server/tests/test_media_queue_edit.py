@@ -27,7 +27,7 @@ def _run(songs, during):
     what that song's wait ends with ("done" unless it says otherwise). Returns the songs fetched,
     in order, and every queue pushed to the panel."""
     fetched, pushed, plays = [], [], {"n": 0}
-    names = ("_download", "_download_url", "_related", "_mp3_duration", "_trim_mp3", "_wait_song",
+    names = ("_download", "_related", "_track_length", "_start_song", "_wait_song",
              "_interrupt_device_audio", "_music_cache_dir", "_push_queue")
     saved = {n: getattr(play_youtube, n) for n in names}
 
@@ -35,7 +35,7 @@ def _run(songs, during):
         fetched.append(video_id)
         return f"/tmp/{video_id}.mp3"
 
-    async def _wait_song(conn, session, dur, s, seek=0, full_dur=None):
+    async def _wait_song(conn, session, start, s, full_dur, preload=None):
         plays["n"] += 1
         return (during(conn, s["video_id"], plays["n"]) or "done", 10)
 
@@ -49,10 +49,9 @@ def _run(songs, during):
         pass
 
     play_youtube._download = _download
-    play_youtube._download_url = lambda s, c: _download(s["video_id"], c)
     play_youtube._related = lambda vid, limit=None: []
-    play_youtube._mp3_duration = lambda path: 200
-    play_youtube._trim_mp3 = lambda path, start: path
+    play_youtube._track_length = lambda source: 200
+    play_youtube._start_song = lambda conn, player, track: play_youtube._Start(player, track)
     play_youtube._wait_song = _wait_song
     play_youtube._interrupt_device_audio = _nothing
     play_youtube._music_cache_dir = lambda conn: "/tmp"

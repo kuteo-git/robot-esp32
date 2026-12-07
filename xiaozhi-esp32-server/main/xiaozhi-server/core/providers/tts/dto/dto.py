@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Optional
+from typing import Callable, Optional
 
 
 class SentenceType(Enum):
@@ -38,6 +38,10 @@ class TTSMessageDTO:
         # Per-turn TTS voice override (e.g. the news bulletin reads in its own voice). Set it on the
         # turn's FIRST message; it applies until the next turn resets it. None = provider default.
         voice: Optional[str] = None,
+        # Called by the TTS text thread when it reaches this message, after the speech queued
+        # before it has been turned into audio: the music player starts here, so a song is never
+        # heard over the announcement queued ahead of it.
+        on_reached: Optional[Callable[[], None]] = None,
     ):
         self.sentence_id = sentence_id
         self.sentence_type = sentence_type
@@ -45,3 +49,4 @@ class TTSMessageDTO:
         self.content_detail = content_detail
         self.content_file = content_file
         self.voice = voice
+        self.on_reached = on_reached

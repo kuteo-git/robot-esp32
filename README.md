@@ -242,6 +242,11 @@ Then restart the server. A new kind of action needs an `elif` branch in `hass_se
 - **Context memory:** "turn on the kitchen light", then "turn it off", turns off the kitchen light.
 - **Music:** free-form ("play <artist> in the living room"), fixed playlists through Home Assistant
   scripts, and next, shuffle, pause and resume. There is no "previous track" by voice.
+- **Music on the robot itself:** `play_youtube` streams the song through ffmpeg instead of waiting
+  for the whole file, so the first sound comes about a second after the announcement. "Tua tới phút
+  3", "tua tới 30 giây" and "lùi lại 10 giây" seek the song that plays (`play_youtube_seek`). A
+  queue that [Mytube](https://github.com/kuteo-git/Mytube) casts to the robot stays in Mytube.
+  Edits made there or in R1 Control reach the speaker without cutting the song that plays.
 - **Weather and the lunar date** come from the weather and lunar services above.
 
 ---

@@ -23,16 +23,15 @@ def song(vid):
     return {"video_id": vid, "title": vid.upper()}
 
 
-def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=()):
+def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=(), related=None):
     """Play `songs` with every external call stubbed. A download takes `download_s` (in its
     thread), a song plays `play_s`, and `during(conn, vid, n)` runs as the n-th song ends and
     returns how that wait ends ("next" unless it says otherwise). Returns a record of the songs
     fetched, the files queued to play, and the clock at each wait's end and each queued file."""
     rec = {"fetched": [], "played": [], "queued_at": [], "ended_at": [], "probe_on_loop": []}
     failing = set(fail_once)
-    names = ("_download", "_download_url", "_related", "_mp3_duration", "_trim_mp3", "_wait_song",
-             "_wait_qa_done", "_interrupt_device_audio", "_music_cache_dir", "_push_queue",
-             "_queue_file")
+    names = ("_download", "_related", "_track_length", "_wait_song", "_wait_qa_done",
+             "_interrupt_device_audio", "_music_cache_dir", "_push_queue", "_start_song")
     saved = {n: getattr(play_youtube, n) for n in names}
     n = {"songs": 0}
 
@@ -50,7 +49,7 @@ def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=(
         rec["probe_on_loop"].append(threading.current_thread() is threading.main_thread())
         return 200
 
-    async def _wait_song(conn, session, dur, s, seek=0, full_dur=None):
+    async def _wait_song(conn, session, start, s, full_dur, preload=None):
         n["songs"] += 1
         await asyncio.sleep(play_s)
         status = (during(conn, s["video_id"], n["songs"]) if during else None) or "next"
@@ -63,21 +62,20 @@ def _run(songs, during=None, download_s=0.0, play_s=0.0, fail_once=(), refused=(
     async def _nothing(*a):
         pass
 
-    def _queue_file(conn, path):
-        rec["played"].append(path)
+    def _start_song(conn, player, track):
+        rec["played"].append(f"{track.source}@{int(track.start_s)}" if track.start_s else track.source)
         rec["queued_at"].append(time.monotonic())
+        return play_youtube._Start(player, track)
 
     play_youtube._download = _download
-    play_youtube._download_url = lambda s, c: _download(s["video_id"], c)
-    play_youtube._related = lambda vid, limit=None: []
-    play_youtube._mp3_duration = _probe
-    play_youtube._trim_mp3 = lambda path, start: f"{path}@{start}"
+    play_youtube._related = related or (lambda vid, limit=None: [])
+    play_youtube._track_length = _probe
     play_youtube._wait_song = _wait_song
     play_youtube._wait_qa_done = _resume
     play_youtube._interrupt_device_audio = _nothing
     play_youtube._music_cache_dir = lambda conn: "/tmp"
     play_youtube._push_queue = _nothing
-    play_youtube._queue_file = _queue_file
+    play_youtube._start_song = _start_song
     conn = FakeConn(intent_type="function_call")
     try:
         asyncio.run(play_youtube._play_queue(conn, songs))
@@ -146,7 +144,8 @@ def test_a_resume_after_a_question_replays_the_current_song():
         return "interrupt" if n == 1 else None
 
     rec = _run([song(v) for v in "abc"], during, download_s=0.1, play_s=0.3)
-    assert rec["played"] == ["/tmp/a.mp3", "/tmp/a.mp3@5", "/tmp/b.mp3", "/tmp/c.mp3"], rec["played"]
+    # Interrupted ten seconds in: it resumes two seconds earlier, to hear the line again.
+    assert rec["played"] == ["/tmp/a.mp3", "/tmp/a.mp3@8", "/tmp/b.mp3", "/tmp/c.mp3"], rec["played"]
     assert rec["fetched"].count("b") == 1, rec["fetched"]
 
 

@@ -1,12 +1,14 @@
 """Tests for `Connection.turn_guard` / `close_turn_if_open` and the 3 plugins that use them.
 
-BUGFIX: get_news_bulletin.py, play_music.py and play_youtube.py each open a "turn" (manual
+BUGFIX: get_news_bulletin.py, play_music.py and play_youtube.py each opened a "turn" (manual
 SentenceType.FIRST/LAST on conn.tts.tts_text_queue) from their own background thread/task instead
 of going through connection.py's chat(), because they use Action.RECORD. Their `except Exception`
 handlers only logged errors -- they never guaranteed a LAST got enqueued, so
 `conn.client_is_speaking` (set True the moment the user's utterance starts, see
 core/handle/sendAudioHandle.py send_stt_message) stayed True forever: the client got stuck showing
 "đang trả lời" (LED 204) even long after audio had stopped.
+play_music.py no longer opens a turn of its own (2026-12-07): a file plays through
+play_youtube's queue loop, whose turn handling is tested here.
 
 turn_guard()/close_turn_if_open() (core/connection.py) guarantee a LAST is enqueued (or
 clearSpeakStatus() runs as a last resort) whenever a turn a plugin opened is left unclosed by an
@@ -265,58 +267,6 @@ def test_close_turn_if_open_sync():
 
 
 # ---------------------------------------------------------------------------
-# play_music.py regression
-# ---------------------------------------------------------------------------
-
-
-def test_play_music_error_closes_turn():
-    from plugins_func.functions import play_music
-
-    play_music.MUSIC_CACHE["music_dir"] = "/tmp"  # exists check will pass via monkeypatch below
-
-    conn = FakeConn(raise_on_put=2)  # 1=FIRST ok, 2=MIDDLE(text) raises
-
-    orig_exists = play_music.os.path.exists
-    play_music.os.path.exists = lambda p: True
-    try:
-        try:
-            asyncio.run(play_music.play_local_music(conn, specific_file="song.mp3"))
-            assert False, "exception should have propagated out of play_local_music"
-        except RuntimeError:
-            pass
-    finally:
-        play_music.os.path.exists = orig_exists
-
-    dtos = _drain_through_send_audio_handle(conn)
-    lasts = [d for d in dtos if d.sentence_type == SentenceType.LAST]
-    assert len(lasts) == 1, f"expected exactly 1 LAST, got {len(lasts)}: {[d.sentence_type for d in dtos]}"
-    assert conn.client_is_speaking is False, "client must not stay stuck 'responding'"
-
-
-def test_play_music_no_turn_opened_when_not_intent_llm():
-    """When intent_type != intent_llm, this plugin never opens/owns a turn -- an error here must
-    not fabricate a LAST for a turn it never opened (that's the outer chat()-level turn's job)."""
-    from plugins_func.functions import play_music
-
-    play_music.MUSIC_CACHE["music_dir"] = "/tmp"
-    conn = FakeConn(raise_on_put=1, intent_type="direct")  # first put is the MIDDLE(text) here
-
-    orig_exists = play_music.os.path.exists
-    play_music.os.path.exists = lambda p: True
-    try:
-        try:
-            asyncio.run(play_music.play_local_music(conn, specific_file="song.mp3"))
-            assert False
-        except RuntimeError:
-            pass
-    finally:
-        play_music.os.path.exists = orig_exists
-
-    dtos = conn.tts.tts_text_queue.drain()
-    assert dtos == [], "no FIRST was ever sent -> guard must not enqueue a LAST"
-
-
-# ---------------------------------------------------------------------------
 # play_youtube.py regression
 # ---------------------------------------------------------------------------
 
@@ -513,14 +463,14 @@ def _stub_youtube(play_youtube, *, wait_results):
     """Patch out everything network/ffmpeg in play_youtube and feed _wait_song a canned script.
     Returns a restore() callable."""
     saved = {n: getattr(play_youtube, n) for n in
-             ("_download", "_related", "_mp3_duration", "_trim_mp3", "_wait_song", "_wait_paused",
+             ("_download", "_related", "_track_length", "_start_song", "_wait_song", "_wait_paused",
               "_interrupt_device_audio")}
     results = list(wait_results)
 
     async def _fake_interrupt(conn):
         pass
 
-    async def _fake_wait_song(conn, session, dur, song, seek=0, full_dur=None):
+    async def _fake_wait_song(conn, session, start, song, full_dur, preload=None):
         return results.pop(0) if results else ("stop", 0)
 
     async def _fake_wait_paused(conn, session):
@@ -528,8 +478,8 @@ def _stub_youtube(play_youtube, *, wait_results):
 
     play_youtube._download = lambda video_id, cache_dir: f"/tmp/{video_id}.mp3"
     play_youtube._related = lambda video_id, limit=None: []
-    play_youtube._mp3_duration = lambda path: 10
-    play_youtube._trim_mp3 = lambda path, start_sec: path
+    play_youtube._track_length = lambda source: 10
+    play_youtube._start_song = lambda conn, player, track: play_youtube._Start(player, track)
     play_youtube._wait_song = _fake_wait_song
     play_youtube._wait_paused = _fake_wait_paused
     play_youtube._interrupt_device_audio = _fake_interrupt
@@ -572,25 +522,6 @@ def test_play_youtube_pause_closes_turn():
     lasts = [d for d in dtos if d.sentence_type == SentenceType.LAST]
     assert len(lasts) == 1, f"pause must close the turn exactly once, got {len(lasts)} LAST"
     assert conn.client_is_speaking is False, "speaker must go back to listening while paused"
-
-
-def test_play_music_closes_turn_in_function_call_mode():
-    from plugins_func.functions import play_music
-
-    play_music.MUSIC_CACHE["music_dir"] = "/tmp"
-    conn = FakeConn(intent_type="function_call")
-
-    orig_exists = play_music.os.path.exists
-    play_music.os.path.exists = lambda p: True
-    try:
-        asyncio.run(play_music.play_local_music(conn, specific_file="song.mp3"))
-    finally:
-        play_music.os.path.exists = orig_exists
-
-    dtos = _drain_through_send_audio_handle(conn)
-    lasts = [d for d in dtos if d.sentence_type == SentenceType.LAST]
-    assert len(lasts) == 1, f"expected exactly 1 LAST, got {len(lasts)}"
-    assert conn.client_is_speaking is False, "client must not stay stuck 'responding'"
 
 
 # ---------------------------------------------------------------------------
@@ -643,8 +574,6 @@ def run():
         ("turn_guard on_error message", test_turn_guard_on_error_message),
         ("turn_guard normal exit is noop", test_turn_guard_normal_exit_is_noop),
         ("close_turn_if_open sync", test_close_turn_if_open_sync),
-        ("play_music error closes turn", test_play_music_error_closes_turn),
-        ("play_music no turn opened (direct intent)", test_play_music_no_turn_opened_when_not_intent_llm),
         ("play_youtube error closes turn", test_play_youtube_error_closes_turn),
         ("news bulletin: fail before meta -> outer turn untouched", test_get_news_bulletin_error_before_meta_leaves_outer_turn_untouched),
         ("news bulletin: _run closes turn when still speaking (direct command)", test_get_news_bulletin_run_apologizes_and_closes_when_still_speaking),
@@ -652,7 +581,6 @@ def run():
         ("news bulletin: fail after meta -> own turn closed", test_get_news_bulletin_error_after_meta_closes_its_own_turn),
         ("play_youtube closes turn (function_call)", test_play_youtube_closes_turn_in_function_call_mode),
         ("play_youtube pause closes turn", test_play_youtube_pause_closes_turn),
-        ("play_music closes turn (function_call)", test_play_music_closes_turn_in_function_call_mode),
         ("stop message sent with stale sentence_id", test_stop_message_sent_even_with_stale_sentence_id),
         ("stop message clears speak status", test_stop_message_clears_speak_status_for_current_turn),
     ]

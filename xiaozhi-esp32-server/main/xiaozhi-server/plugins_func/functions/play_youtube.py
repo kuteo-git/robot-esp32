@@ -5,10 +5,11 @@ import time
 import uuid
 import asyncio
 import inspect
-import subprocess
+import threading
 import requests
 from plugins_func.register import register_function, ToolType, ActionResponse, Action
 from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType, ContentType
+from core.utils.music_player import MusicPlayer, Outcome, Track, probe_duration
 from config.logger import setup_logging
 from typing import TYPE_CHECKING
 
@@ -24,7 +25,11 @@ RELATED_COUNT = int(os.environ.get("YT_RELATED_COUNT", "8"))       # batch size 
 MAX_SONGS = int(os.environ.get("YT_MAX_SONGS", "100"))            # cap on total songs per playlist (then stop)
 DEFAULT_DUR = int(os.environ.get("YT_DEFAULT_DUR", "210"))         # fallback song length (seconds) if it can't be measured
 QA_IDLE = int(os.environ.get("YT_QA_IDLE", "5"))                   # seconds of SILENCE (after answering) before resuming music
-CACHED_SONGS = int(os.environ.get("YT_CACHED_SONGS", "60"))      # mp3s kept per cache folder (youtube/, mytube/)
+CACHED_SONGS = int(os.environ.get("YT_CACHED_SONGS", "60"))      # pytube mp3s kept in the youtube/ cache folder
+# A song whose start was queued this long ago and never reached was dropped by the text thread (its
+# turn ended under it): it goes on to the next song instead of waiting for ever in silence.
+START_TIMEOUT_S = 30
+RESUME_REWIND_S = 2                                                 # a song resumed after a question starts this much earlier
 
 play_youtube_function_desc = {
     "type": "function",
@@ -48,6 +53,31 @@ play_youtube_function_desc = {
                 },
             },
             "required": ["query"],
+        },
+    },
+}
+
+play_youtube_seek_function_desc = {
+    "type": "function",
+    "function": {
+        "name": "play_youtube_seek",
+        "description": (
+            "TUA bài nhạc ĐANG phát trên robot (YouTube, nhạc Mytube hoặc nhạc trong máy). Dùng khi người dùng nói "
+            "'tua tới phút 3' (direction='to', seconds=180), 'tua tới 1 phút 20' (to, 80), 'tua lại từ đầu' (to, 0), "
+            "'tua tới 30 giây' / 'qua 30 giây' (forward, 30), 'lùi lại 10 giây' / 'tua lại 1 phút' (back, 10 / 60). "
+            "Đổi phút ra giây trước khi gọi."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "seconds": {"type": "integer", "description": "Số giây: vị trí trong bài (to) hoặc khoảng tua (forward/back)."},
+                "direction": {
+                    "type": "string",
+                    "enum": ["to", "forward", "back"],
+                    "description": "to = tới đúng vị trí đó trong bài; forward = tua tới thêm; back = lùi lại.",
+                },
+            },
+            "required": ["seconds", "direction"],
         },
     },
 }
@@ -137,46 +167,13 @@ def _download(video_id, cache_dir):
     return final
 
 
-def _download_url(song, cache_dir):
-    """Fetch a song cast from myTube: its `audio_url` is an AAC file on the household's own
-    server, converted here to the mp3 the playback path expects. Cached under `mytube/`, which the
-    `*_{id}.mp3` glob of _download never looks into. Returns the mp3 path, or None on any failure
-    (the caller already skips a song that failed to download)."""
-    vid = song.get("video_id")
-    folder = os.path.join(cache_dir, "mytube")
-    final = os.path.join(folder, f"{vid}.mp3")
-    if os.path.exists(final):
-        return final
-    # Unique per call: two sessions fetching the same song at once must not write one file.
-    stem = os.path.join(folder, f"{vid}.{uuid.uuid4().hex}")
-    m4a, mp3 = f"{stem}.m4a.part", f"{stem}.mp3.part"
-    try:
-        os.makedirs(folder, exist_ok=True)
-        with requests.get(song["audio_url"], stream=True, timeout=(5, 60)) as r:
-            r.raise_for_status()
-            with open(m4a, "wb") as f:
-                for chunk in r.iter_content(chunk_size=256 * 1024):
-                    f.write(chunk)
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", m4a, "-vn", "-c:a", "libmp3lame", "-q:a", "4", "-f", "mp3", mp3],
-            check=True, capture_output=True, timeout=300,
-        )
-        os.replace(mp3, final)
-        _keep_newest(folder)
-        return final
-    except Exception as e:
-        logger.bind(tag=TAG).warning(f"mytube download {vid}: {e}")
-        return None
-    finally:
-        for part in (m4a, mp3):
-            if os.path.exists(part):
-                os.remove(part)
-
-
 def _fetch(song, cache_dir):
-    """The song's local mp3, from myTube's `audio_url` or through pytube; None on failure."""
+    """What the player reads the song from, or None on failure. A cast is read from myTube's
+    `audio_url` as it plays: the household's server answers a range in milliseconds, so there is
+    nothing to gain from a copy here. A voice request goes through pytube, which still downloads
+    the whole song on its side before it serves it."""
     if song.get("audio_url"):
-        return _download_url(song, cache_dir)
+        return song["audio_url"]
     return _download(song.get("video_id"), cache_dir)
 
 
@@ -194,16 +191,9 @@ def _related(video_id, limit=RELATED_COUNT):
         return []
 
 
-def _mp3_duration(path):
-    """Song length (seconds) read from the mp3 file via ffprobe; 0 if it can't be measured."""
-    try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-            capture_output=True, text=True, timeout=10,
-        )
-        return int(float(out.stdout.strip()))
-    except Exception:
-        return 0
+def _track_length(source):
+    """The song's length in seconds, read from its header; 0 if it can't be measured."""
+    return probe_duration(source)
 
 
 def _say(conn, text):
@@ -217,15 +207,66 @@ def _say(conn, text):
     )
 
 
-def _queue_file(conn, path):
+def _new_player(conn):
+    """A music player sending to this connection's device, in the format the device asked for."""
+    encoder = None
+
+    def encode(pcm):
+        nonlocal encoder
+        if getattr(conn, "audio_format", "opus") == "pcm":
+            return pcm
+        if encoder is None:
+            from core.utils.opus_encoder_utils import OpusEncoderUtils
+            encoder = OpusEncoderUtils(sample_rate=conn.sample_rate, channels=1, frame_size_ms=60)
+        out = []
+        encoder.encode_pcm_to_opus_stream(pcm, False, out.append)
+        return out[0] if out else None
+
+    def sink(frame):
+        conn.tts.tts_audio_queue.put((SentenceType.MIDDLE, frame, None, conn.sentence_id))
+
+    return MusicPlayer(sink, encode, getattr(conn, "sample_rate", 24000),
+                       log=lambda text: logger.bind(tag=TAG).warning(f"music: {text}"))
+
+
+class _Start:
+    """A song waiting in the TTS text queue to be started, and then the player's run of it.
+    `cancel` makes a start that has not been reached yet start nothing."""
+
+    def __init__(self, player, track):
+        self.player = player
+        self.track = track
+        self.run = None
+        self._cancelled = False
+        self._lock = threading.Lock()
+
+    def begin(self):
+        with self._lock:
+            if not self._cancelled:
+                self.run = self.player.play(self.track)
+
+    def cancel(self):
+        with self._lock:
+            self._cancelled = True
+
+    def position_s(self):
+        run = self.run
+        return self.player.position_of(run) if run else self.track.start_s
+
+
+def _start_song(conn, player, track):
+    """Start `track` once the speech queued before it has been turned into audio, so a song is
+    never heard over its own announcement."""
+    start = _Start(player, track)
     conn.tts.tts_text_queue.put(
         TTSMessageDTO(
             sentence_id=conn.sentence_id,
             sentence_type=SentenceType.MIDDLE,
-            content_type=ContentType.FILE,
-            content_file=path,
+            content_type=ContentType.ACTION,
+            on_reached=start.begin,
         )
     )
+    return start
 
 
 @register_function("play_youtube", play_youtube_function_desc, ToolType.SYSTEM_CTL)
@@ -280,22 +321,44 @@ def play_youtube_stop(conn: "ConnectionHandler"):
     return ActionResponse(action=Action.RESPONSE, response="Ừ tắt nhạc nha")
 
 
-def _trim_mp3(path, start_sec):
-    """Trim the mp3 starting at start_sec (to resume at the exact spot). The trimmed file goes into
-    the 'seek/' subdir so it does NOT get picked up by _download's glob. Returns the trimmed path,
-    or the original path on error."""
+def seek_target(direction, seconds, here_s):
+    """Where a spoken seek lands, in whole seconds into the song, never before its start."""
+    seconds = abs(int(seconds))
+    if direction == "forward":
+        return int(here_s) + seconds
+    if direction == "back":
+        return max(0, int(here_s) - seconds)
+    return seconds
+
+
+def _clock_words(seconds):
+    m, s = divmod(int(seconds), 60)
+    if not m:
+        return f"giây {s}"
+    return f"phút {m}" + (f" {s:02d}" if s else "")
+
+
+@register_function("play_youtube_seek", play_youtube_seek_function_desc, ToolType.SYSTEM_CTL)
+def play_youtube_seek(conn: "ConnectionHandler", seconds: int, direction: str = "to"):
+    """A spoken seek: replays the song from there once the answer has been said. "Forward" and
+    "back" count from where the song was when the person spoke, which the player still knows
+    after the wake word stopped it."""
+    where = getattr(conn, "_yt_where", None)
+    if not getattr(conn, "_yt_session", None) or where is None:
+        return ActionResponse(action=Action.RESPONSE, response="Đang có nhạc đâu mà tua")
     try:
-        d = os.path.join(os.path.dirname(path), "seek")
-        os.makedirs(d, exist_ok=True)
-        out = os.path.join(d, f"{int(start_sec)}_{os.path.basename(path)}")
-        subprocess.run(
-            ["ffmpeg", "-y", "-ss", str(int(start_sec)), "-i", path, "-c", "copy", out],
-            capture_output=True, timeout=20,
-        )
-        return out if os.path.exists(out) and os.path.getsize(out) > 0 else path
-    except Exception as e:
-        logger.bind(tag=TAG).warning(f"trim {path}@{start_sec}: {e}")
-        return path
+        target = seek_target(direction, seconds, where())
+    except (TypeError, ValueError):
+        return ActionResponse(action=Action.RESPONSE, response="Tua tới đâu nói lại giùm tao")
+    conn._yt_seek_to = target
+    return ActionResponse(action=Action.RESPONSE, response=f"Ừ tua tới {_clock_words(target)} nha")
+
+
+async def play_local_song(conn, path):
+    """A song from the server's own music folder, played like every other song: streamed, with
+    seek, pause and questions in the middle. It is the whole list: nothing is related to a file."""
+    title = os.path.splitext(os.path.basename(path))[0]
+    await _play_queue(conn, [{"video_id": f"local:{path}", "title": title, "audio_url": path, "source": "local"}])
 
 
 def _conn_closed(conn):
@@ -311,31 +374,47 @@ def _conn_closed(conn):
     return stop_event is not None and stop_event.is_set()
 
 
-async def _wait_song(conn, session, dur, song, seek=0, full_dur=None):
-    """Wait out the song. [dur] is how long THIS audio actually runs (a resumed/seeked song is
-    trimmed, so shorter than the track); [seek] is where in the track that audio starts and
-    [full_dur] the whole track's length, so reported positions stay on the real timeline instead of
-    snapping back to 0 after every resume. Returns (status, waited) — status: 'stop'/'next'/'skip'/
-    'interrupt'/'paused'/'seek'; waited = seconds of THIS audio played."""
-    waited = 0
-    while waited < dur:
-        await asyncio.sleep(1)
-        waited += 1
+async def _wait_song(conn, session, start, song, full_dur, preload=None):
+    """Wait while the song plays. Returns (status, position) -- status: 'stop'/'next'/'failed'/
+    'skip'/'interrupt'/'paused'/'seek'; position = seconds into the song when it ended or was
+    left, read from what the player has really sent. Whatever the status, the song has stopped
+    sounding when this returns. `preload()` is called once, about five seconds before the end,
+    to open the next song so it follows without a gap."""
+    status = None
+    ticks = 0
+    preloaded = preload is None
+    while status is None:
+        await asyncio.sleep(0.25)
+        ticks += 1
+        run = start.run
         if getattr(conn, "_yt_session", None) != session or _conn_closed(conn):
-            return "stop", waited
-        if getattr(conn, "_yt_skip", 0):
+            status = "stop"
+        elif getattr(conn, "_yt_skip", 0):
             conn._yt_skip = 0
-            return "skip", waited        # "skip" via the tool -> must INTERRUPT the currently-playing audio
-        if getattr(conn, "_yt_seek_to", None) is not None:
-            return "seek", waited        # panel scrubbed the position -> replay this song from there
-        if getattr(conn, "_yt_web_paused", False):
-            return "paused", waited      # web UI paused -> distinct from client_abort, no "listening" flow
-        if getattr(conn, "client_abort", False):
-            return "interrupt", waited  # user interrupted the music to ask something
-        if waited % 3 == 0:
-            await _send_now_playing(conn, song, state="playing",
-                                    duration_s=full_dur or dur, position_s=seek + waited)
-    return "next", waited                # song ended naturally -> move to the next one smoothly (no interrupt)
+            status = "skip"           # "skip" via the tool -> must INTERRUPT the currently-playing audio
+        elif getattr(conn, "_yt_seek_to", None) is not None:
+            status = "seek"           # panel scrubbed the position -> replay this song from there
+        elif getattr(conn, "_yt_web_paused", False):
+            status = "paused"         # web UI paused -> distinct from client_abort, no "listening" flow
+        elif getattr(conn, "client_abort", False):
+            status = "interrupt"      # user interrupted the music to ask something
+        elif run is not None and run.done.is_set():
+            status = "next" if run.outcome is Outcome.ENDED else "failed"
+        elif run is None and ticks * 0.25 >= START_TIMEOUT_S:
+            logger.bind(tag=TAG).warning(f"play_youtube: {song.get('video_id')} never started -> next song")
+            status = "failed"
+        else:
+            if not preloaded and full_dur and start.position_s() >= full_dur - 5:
+                preloaded = True
+                preload()
+            if ticks % 12 == 0:
+                await _send_now_playing(conn, song, state="playing", duration_s=full_dur,
+                                        position_s=int(start.position_s()))
+    start.cancel()
+    position = start.position_s()
+    if status != "next":
+        start.player.stop()
+    return status, position
 
 
 async def _wait_qa_done(conn, session):
@@ -352,6 +431,7 @@ async def _wait_qa_done(conn, session):
         if getattr(conn, "_yt_skip", 0):
             conn._yt_skip = 0
             return "next"
+        seeking = getattr(conn, "_yt_seek_to", None) is not None
         if getattr(conn, "client_abort", False):
             # Interrupted but hasn't asked anything yet (waiting for the user to speak).
             abort_silence += 1
@@ -364,7 +444,8 @@ async def _wait_qa_done(conn, session):
             idle = 0  # the robot is answering (or calling a tool) -> WAIT
         else:
             idle += 1
-            if idle >= QA_IDLE:       # quiet long enough after answering -> resume the music
+            # A seek was the question: its "Ừ tua tới ..." is the whole answer, so play on now.
+            if idle >= QA_IDLE or seeking:   # quiet long enough after answering -> resume the music
                 return "resume"
     return "resume"
 
@@ -382,6 +463,9 @@ async def _interrupt_device_audio(conn):
     server-side loop -- audio already queued and buffered on the R1 keeps sounding -- so every
     takeover/skip/pause/seek has to clear the queue AND tell the device to stop. A wake-word
     barge-in gets this for free via handleAbortMessage; nothing the control panel does does."""
+    player = getattr(conn, "_yt_player", None)
+    if player:
+        player.stop()
     conn.clear_queues()
     try:
         await conn.websocket.send(
@@ -466,9 +550,16 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
     play/wait/interrupt/pause handling. Shared by the voice-triggered search path (play_youtube)
     and the web-triggered caller-supplied-list path (play_media_queue)."""
     my_session = time.time()
-    # The next song's download as (video_id, task), started while the current song plays so the
-    # household does not hear it download between songs. One song ahead at most.
+    # The next song's source as (video_id, task), fetched while the current song plays so the
+    # household does not hear pytube download between songs. One song ahead at most.
     ahead = None
+    # This session's player. A session that takes over stops the one before it: two players would
+    # send two songs' frames into one queue.
+    outgoing = getattr(conn, "_yt_player", None)
+    if outgoing:
+        outgoing.close()
+    player = _new_player(conn)
+    conn._yt_player = player
     async with conn.turn_guard() as guard:
         try:
             had_session = bool(getattr(conn, "_yt_session", None))
@@ -502,8 +593,9 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                 start_index = 0
             queue = playlist[start_index:]
             # myTube owns a cast's queue and sends the next song itself when this one ends, so a
-            # related-song top-up here would play something the household never queued.
-            from_mytube = any(s.get("source") == "mytube" for s in playlist)
+            # related-song top-up here would play something the household never queued; and
+            # nothing on YouTube is related to a file from the server's own music folder.
+            from_mytube = any(s.get("source") in ("mytube", "local") for s in playlist)
             played = set()
             intent_llm = conn.intent_type == "intent_llm"
             turn_open = False
@@ -589,17 +681,17 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                     _open_turn()
                     turn_open = True
 
-                # Announce "loading" BEFORE downloading (the trailing period -> synth + play RIGHT AWAY, no wait for the download).
                 # A scrub re-enters this loop for the SAME song and must stay silent: announcing every
-                # drag of the seek bar would talk over the music constantly.
-                if song.get("_silent"):
+                # drag of the seek bar would talk over the music constantly. A cast is never
+                # announced: whoever cast it is holding the phone that shows it.
+                if song.get("_silent") or song.get("source") == "mytube":
                     announce = None
                 elif resume:
                     announce = f"Phát tiếp bài {title} nha."
                 elif idx == 0:
-                    announce = f"Đang tải bài {title}" + (f" của {artist}" if artist else "") + "."
+                    announce = f"Mở bài {title}" + (f" của {artist}" if artist else "") + "."
                 else:
-                    announce = f"Tiếp theo nha, đang tải bài {title}."
+                    announce = f"Tiếp theo là bài {title}."
                 resume = False
                 if announce:
                     conn.tts.store_tts_text(conn.sentence_id, announce)
@@ -608,9 +700,9 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                 await _send_now_playing(conn, song, state="downloading")
 
                 try:
-                    path = await prefetched if prefetched else None
-                    if not path:
-                        path = await asyncio.to_thread(_fetch, song, cache_dir)
+                    source = await prefetched if prefetched else None
+                    if not source:
+                        source = await asyncio.to_thread(_fetch, song, cache_dir)
                 except YouTubeRefused:
                     # Skipping on would ask again for every song in the queue, and each ask is more
                     # traffic from an address YouTube already suspects.
@@ -619,31 +711,32 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                     break
                 if getattr(conn, "_yt_session", None) != my_session or _conn_closed(conn):
                     break
-                if not path:
+                if not source:
                     _say(conn, f"Bài {title} tải lỗi, tao bỏ qua nha.")
                     continue
 
                 seek = song.get("_seek", 0)
-                # Measure the WHOLE track from the untrimmed file: a trimmed mp3 copied with `-c copy`
-                # can keep the original Xing header, so probing the trimmed file can report the full
-                # length back and inflate every total.
-                full_dur = (await asyncio.to_thread(_mp3_duration, path)
-                            or _parse_dur(song.get("duration")) or DEFAULT_DUR)
-                play_path = await asyncio.to_thread(_trim_mp3, path, seek) if seek > 0 else path
-                if seek > 0 and play_path == path:
-                    # _trim_mp3 fell back to the original (e.g. ffmpeg can't decode a corrupt cache
-                    # file): the audio really does start at 0, so don't claim we resumed mid-song --
-                    # that would show a wrong position and wait for time that never plays.
-                    logger.bind(tag=TAG).warning(f"play_youtube: trim to {seek}s failed -> playing from the start")
-                    seek = 0
-                _queue_file(conn, play_path)  # download done -> auto-plays (from second 'seek' if this is a resume)
+                length = await asyncio.to_thread(_track_length, source)
+                full_dur = length or _parse_dur(song.get("duration")) or DEFAULT_DUR
+                track = Track(vid, source, start_s=seek, duration_s=length)
+                start = _start_song(conn, player, track)
+                conn._yt_where = start.position_s   # what a spoken "tua tới thêm" counts from
                 idx += 1
                 nxt = next((s for s in queue if s.get("video_id") and s["video_id"] not in played), None)
                 if not ahead and nxt and idx < MAX_SONGS:
                     ahead = (nxt["video_id"], asyncio.create_task(asyncio.to_thread(_fetch, nxt, cache_dir)))
-                play_dur = max(1, full_dur - seek)  # how much audio actually remains to be played
                 await _send_now_playing(conn, song, state="playing", duration_s=full_dur, position_s=seek)
-                result, waited = await _wait_song(conn, my_session, play_dur, song, seek, full_dur)
+
+                def _preload_next():
+                    task = ahead[1] if ahead else None
+                    if task and task.done() and not task.cancelled() and not task.exception() and task.result():
+                        player.preload(Track(ahead[0], task.result()))
+
+                result, position = await _wait_song(conn, my_session, start, song, full_dur, _preload_next)
+                if result == "failed":
+                    # The source broke and three reconnects broke too: go on to the next song
+                    # without a word, rather than stopping the music for a song nobody can hear.
+                    logger.bind(tag=TAG).warning(f"play_youtube: {vid} could not be read -> next song")
                 if result == "stop":
                     break
                 if result == "skip":
@@ -666,7 +759,7 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                     # entering the "listening for a question" flow _wait_qa_done drives. Marking the
                     # session paused only stops this loop -- the audio already queued/buffered on the
                     # device plays on -- so flush it, exactly like skip/takeover do.
-                    pos = max(0, seek + waited)
+                    pos = max(0, int(position))
                     await _interrupt_device_audio(conn)
                     await _send_now_playing(conn, song, state="paused", duration_s=full_dur, position_s=pos)
                     # Nothing will be spoken until the user resumes, which can be never -- close the
@@ -696,7 +789,12 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
                     if cont == "stop":
                         break
                     if cont == "resume":
-                        pos = max(0, seek + waited - 5)  # resume at the EXACT spot (minus 5s to offset announce/buffer delay)
+                        target = getattr(conn, "_yt_seek_to", None)
+                        if target is not None:      # the question was "tua tới ..." -> from there
+                            conn._yt_seek_to = None
+                            pos = max(0, int(target))
+                        else:
+                            pos = max(0, int(position) - RESUME_REWIND_S)  # a little earlier, to hear the line again
                         queue.insert(0, dict(song, _seek=pos))
                         resume = True
                     # cont == "next" -> move to the next song (a new turn opens on the next loop)
@@ -710,6 +808,10 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
         finally:
             if ahead:
                 ahead[1].cancel()
+            player.close()
+            if getattr(conn, "_yt_player", None) is player:
+                conn._yt_player = None
+                conn._yt_where = None
             # Turn off the music LED when this playlist stops (ran out of songs / "stop the music"). Do NOT
             # turn it off if a NEW music command has already taken over the session (that session turns its
             # own LED on) -> avoids turning it off by mistake.

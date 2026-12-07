@@ -4,11 +4,9 @@ import re
 import time
 import random
 import difflib
-import traceback
 from pathlib import Path
 from plugins_func.register import register_function, ToolType, ActionResponse, Action
-from core.utils.dialogue import Message
-from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType, ContentType
+from plugins_func.functions.play_youtube import play_local_song
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -181,88 +179,17 @@ async def handle_music_command(conn: "ConnectionHandler", text):
     return True
 
 
-def _get_random_play_prompt(song_name):
-    """Generate a random playback intro line"""
-    # Remove the file extension
-    clean_name = os.path.splitext(song_name)[0]
-    prompts = [
-        f"Đang mở bài {clean_name} nè.",
-        f"Nghe bài {clean_name} nha.",
-        f"Bài {clean_name} tới liền.",
-        f"Mời nghe {clean_name}.",
-    ]
-    # Use random.choice directly, no seed set
-    return random.choice(prompts)
-
-
 async def play_local_music(conn: "ConnectionHandler", specific_file=None):
-    global MUSIC_CACHE
-    """Play a local music file"""
-    async with conn.turn_guard(on_error="Phát nhạc bị lỗi rồi") as guard:
-        try:
-            if not os.path.exists(MUSIC_CACHE["music_dir"]):
-                conn.logger.bind(tag=TAG).error(
-                    f"音乐目录不存在: " + MUSIC_CACHE["music_dir"]
-                )
-                return
-
-            # Make sure the path is correct
-            if specific_file:
-                selected_music = specific_file
-                music_path = os.path.join(MUSIC_CACHE["music_dir"], specific_file)
-            else:
-                if not MUSIC_CACHE["music_files"]:
-                    conn.logger.bind(tag=TAG).error("not found MP3 Music file")
-                    return
-                selected_music = random.choice(MUSIC_CACHE["music_files"])
-                music_path = os.path.join(MUSIC_CACHE["music_dir"], selected_music)
-
-            if not os.path.exists(music_path):
-                conn.logger.bind(tag=TAG).error(f"Selected music file does not exist: {music_path}")
-                return
-            text = _get_random_play_prompt(selected_music)
-            conn.tts.store_tts_text(conn.sentence_id, text)
-            # conn.dialogue.put(Message(role="assistant", content=text))
-
-            if conn.intent_type == "intent_llm":
-                conn.tts.tts_text_queue.put(
-                    TTSMessageDTO(
-                        sentence_id=conn.sentence_id,
-                        sentence_type=SentenceType.FIRST,
-                        content_type=ContentType.ACTION,
-                    )
-                )
-                guard.opened()
-            conn.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=conn.sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=text,
-                )
-            )
-            conn.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=conn.sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.FILE,
-                    content_file=music_path,
-                )
-            )
-            # NOT gated on intent_llm, unlike the FIRST above: in function_call mode the turn is
-            # opened by the automatic FIRST tts/base.py emits for the prompt text, so something
-            # must still close it or the speaker stays in "đang trả lời" after the song ends.
-            # A LAST with no turn open is harmless -- it just re-sends the tts "stop" message.
-            conn.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=conn.sentence_id,
-                    sentence_type=SentenceType.LAST,
-                    content_type=ContentType.ACTION,
-                )
-            )
-            guard.closed()
-
-        except Exception as e:
-            conn.logger.bind(tag=TAG).error(f"Failed to play music: {str(e)}")
-            conn.logger.bind(tag=TAG).error(f"Detailed error: {traceback.format_exc()}")
-            raise
+    """Play a file from the music folder: `specific_file`, or one picked at random."""
+    music_dir = MUSIC_CACHE["music_dir"]
+    if not os.path.exists(music_dir):
+        conn.logger.bind(tag=TAG).error(f"music folder missing: {music_dir}")
+        return
+    if not specific_file and not MUSIC_CACHE["music_files"]:
+        conn.logger.bind(tag=TAG).error("no music file in the folder")
+        return
+    music_path = os.path.join(music_dir, specific_file or random.choice(MUSIC_CACHE["music_files"]))
+    if not os.path.exists(music_path):
+        conn.logger.bind(tag=TAG).error(f"selected music file does not exist: {music_path}")
+        return
+    await play_local_song(conn, music_path)

@@ -160,6 +160,9 @@ Intent:
       - hass_control_area
       - play_music_room
       - play_youtube
+      - play_youtube_next
+      - play_youtube_stop
+      - play_youtube_seek   # "tua tới phút 3", "lùi lại 10 giây" on the song the robot plays
       - get_news_vietnam
       - get_news_bulletin   # bản tin đầy đủ đã biên tập (news service :8014) — cần services/run_news.sh chạy
       - get_weather
