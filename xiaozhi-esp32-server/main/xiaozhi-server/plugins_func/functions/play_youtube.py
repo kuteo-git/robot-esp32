@@ -569,6 +569,9 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
             conn._yt_upcoming = None
             conn._yt_skip = 0
             conn._yt_web_paused = False
+            # A seek nobody consumed (a scrub that landed as the last song ended) belongs to the
+            # song it was meant for; a new session says where it starts in its own `_seek`.
+            conn._yt_seek_to = None
             if interrupt_current and had_session:
                 # Taking over from a playlist that is already sounding. Reassigning the session only
                 # stops the old loop at its next 1s tick -- it does NOT stop audio already queued and
@@ -717,6 +720,10 @@ async def _play_queue(conn, initial_queue, start_index=0, interrupt_current=Fals
 
                 seek = song.get("_seek", 0)
                 length = await asyncio.to_thread(_track_length, source)
+                # Measuring can take seconds: a session that took over meanwhile owns the turn, and
+                # a start queued now would play this song's frames beside its own.
+                if getattr(conn, "_yt_session", None) != my_session or _conn_closed(conn):
+                    break
                 full_dur = length or _parse_dur(song.get("duration")) or DEFAULT_DUR
                 track = Track(vid, source, start_s=seek, duration_s=length)
                 start = _start_song(conn, player, track)
