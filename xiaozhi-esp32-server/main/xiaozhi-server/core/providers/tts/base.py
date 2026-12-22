@@ -269,6 +269,9 @@ class TTSProviderBase(ABC):
         # 使用正则一次性替换，避免重复遍历和部分匹配问题
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
+        if self.streams_speech and self.conn.audio_format != "pcm":
+            self._speak_streamed(text, original_text, opus_handler)
+            return None
         max_repeat_time = 5
         retry_deadline = self._retry_deadline()
         if self.delete_audio_file:
@@ -517,6 +520,39 @@ class TTSProviderBase(ABC):
 
     # 这里默认是非流式的处理方式
     # 流式处理方式请在子类中重写
+    # A provider that can hand over a segment's samples as they are made sets this and defines
+    # speech_pcm(text).
+    streams_speech = False
+
+    def speech_pcm(self, text):
+        raise NotImplementedError
+
+    def _speak_streamed(self, text, original_text, opus_handler):
+        """One segment heard as the TTS makes it: its first frame leaves about a tenth of a second
+        after the request, where a whole WAV waited for the last word (0.5 s for a short line,
+        1.4 s for 113 characters). Retried only while nothing has gone out: half a segment said
+        cannot be taken back."""
+        sentence_id = getattr(self, "current_sentence_id", None)
+        retry_deadline = self._retry_deadline()
+        for attempt in range(1, 6):
+            sent = False
+            try:
+                for pcm in self.speech_pcm(text):
+                    if not sent:
+                        self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, sentence_id))
+                        sent = True
+                    self.opus_encoder.encode_pcm_to_opus_stream(pcm, end_of_stream=False, callback=opus_handler)
+                if sent:
+                    self.opus_encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                    logger.bind(tag=TAG).info(f"TTS OK (streamed): {original_text}")
+                    return
+                raise ValueError("no audio")
+            except Exception as e:
+                logger.bind(tag=TAG).warning(f"TTS failed (attempt {attempt}): {original_text}, error: {e}")
+                if sent or time.monotonic() > retry_deadline:
+                    break
+        logger.bind(tag=TAG).error(f"TTS failed: {original_text}, check network/service")
+
     def tts_text_priority_thread(self):
         while not self.conn.stop_event.is_set():
             try:
