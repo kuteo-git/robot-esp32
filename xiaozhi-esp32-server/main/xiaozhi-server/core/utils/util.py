@@ -4,6 +4,8 @@ import ipaddress
 import json
 import copy
 import wave
+import struct
+import audioop
 import socket
 import asyncio
 import requests
@@ -341,6 +343,59 @@ def audio_bytes_to_data_stream(
         audio = audio.set_channels(ch).set_frame_rate(sample_rate).set_sample_width(2)
         raw_data = audio.raw_data
         pcm_to_data_stream(raw_data, is_opus, callback, sample_rate, opus_encoder, ch)
+
+
+def wav_stream_to_pcm(chunks, sample_rate):
+    """16-bit mono samples at sample_rate from a WAV arriving in chunks, its header naming no
+    length (a stream) or the real one. Resampled with the same audioop.ratecv pydub uses for a
+    whole file, its state carried from chunk to chunk, so the samples are the ones a whole
+    file gives."""
+    head = b""
+    rate = None
+    state = None
+    odd = b""
+    for chunk in chunks:
+        if rate is None:
+            head += chunk
+            found = _wav_data_start(head)
+            if found is None:
+                continue
+            rate, start = found
+            chunk = head[start:]
+        data = odd + chunk
+        cut = len(data) - len(data) % 2
+        data, odd = data[:cut], data[cut:]
+        if not data:
+            continue
+        if rate != sample_rate:
+            data, state = audioop.ratecv(data, 2, 1, rate, sample_rate, state)
+        if data:
+            yield data
+
+
+def _wav_data_start(head):
+    """(rate, offset of the samples) once head holds a 16-bit mono PCM WAV's header; None until."""
+    if len(head) < 12:
+        return None
+    if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+        raise ValueError("not a WAV")
+    at, rate = 12, None
+    while at + 8 <= len(head):
+        cid = head[at:at + 4]
+        length = int.from_bytes(head[at + 4:at + 8], "little")
+        if cid == b"data":
+            if rate is None:
+                raise ValueError("WAV without a format")
+            return rate, at + 8
+        if cid == b"fmt ":
+            if at + 24 > len(head):
+                return None
+            fmt, channels, rate = struct.unpack("<HHI", head[at + 8:at + 16])
+            bits = int.from_bytes(head[at + 22:at + 24], "little")
+            if (fmt, channels, bits) != (1, 1, 16):
+                raise ValueError(f"WAV not 16-bit mono PCM ({fmt}, {channels}, {bits})")
+        at += 8 + length + (length & 1)
+    return None
 
 
 def pcm_to_data_stream(raw_data, is_opus=True, callback: Callable[[Any], Any] = None, sample_rate=16000, opus_encoder=None, channels=1):
