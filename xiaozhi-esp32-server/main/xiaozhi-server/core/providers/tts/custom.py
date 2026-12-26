@@ -35,12 +35,14 @@ class TTSProvider(TTSProviderBase):
         return os.path.join(self.output_file, f"tts-{datetime.now().date()}@{uuid.uuid4().hex}.{self.audio_file_type}")
 
     def speech_pcm(self, text):
-        """The segment's samples as the server makes them, at this connection's rate."""
+        """The segment's samples as the server makes them, at this connection's rate and channels."""
         params = dict(self._request_params(text), stream_format="audio")
         with requests.post(self.url, json=params, headers=self.headers, timeout=self.tts_timeout, stream=True) as resp:
             if resp.status_code != 200:
                 raise Exception(f"Custom TTS请求失败: {resp.status_code} - {resp.text}")
-            yield from wav_stream_to_pcm(resp.iter_content(chunk_size=4800), self.conn.sample_rate)
+            yield from wav_stream_to_pcm(
+                resp.iter_content(chunk_size=4800), self.conn.sample_rate, self.conn.channels
+            )
 
     async def text_to_speak(self, text, output_file):
         request_params = self._request_params(text)

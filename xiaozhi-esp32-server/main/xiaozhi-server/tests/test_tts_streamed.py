@@ -8,12 +8,15 @@ is retried only while nothing has gone out to the speaker.
 Run: services/.venv-xiaozhi/bin/python tests/test_tts_streamed.py
 """
 import io, math, os, struct, sys, threading, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from pydub import AudioSegment
 
 from core.providers.tts.base import TTSProviderBase
+from core.providers.tts.custom import TTSProvider
 from core.providers.tts.dto.dto import SentenceType
 from core.utils.util import wav_stream_to_pcm
 
@@ -35,14 +38,47 @@ def test_a_streamed_wav_is_the_samples_a_whole_file_gives():
     wav = _wav()
     whole = AudioSegment.from_file(io.BytesIO(wav), format="wav").set_frame_rate(24000).raw_data
     for size in (1, 7, 45, 4800, 100000):
-        assert b"".join(wav_stream_to_pcm(_cut(wav, size), 24000)) == whole, size
+        assert b"".join(wav_stream_to_pcm(_cut(wav, size), 24000, 1)) == whole, size
 
 
 def test_a_stream_names_no_length():
     wav = bytearray(_wav())
     wav[4:8] = wav[40:44] = b"\xff\xff\xff\xff"
     whole = AudioSegment.from_file(io.BytesIO(_wav()), format="wav").set_frame_rate(16000).raw_data
-    assert b"".join(wav_stream_to_pcm(_cut(bytes(wav), 4800), 16000)) == whole
+    assert b"".join(wav_stream_to_pcm(_cut(bytes(wav), 4800), 16000, 1)) == whole
+
+
+def test_a_stereo_connection_hears_the_voice_at_its_own_speed():
+    """The R1 asks for two channels: one channel's samples read as pairs played twice as fast, an
+    octave up."""
+    wav = _wav()
+    whole = AudioSegment.from_file(io.BytesIO(wav), format="wav").set_channels(2).set_frame_rate(24000).raw_data
+    for size in (1, 7, 4800):
+        assert b"".join(wav_stream_to_pcm(_cut(wav, size), 24000, 2)) == whole, size
+
+
+def test_the_provider_speaks_in_the_channels_the_device_asked_for():
+    class Voice(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(_wav())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Voice)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        for channels in (1, 2):
+            tts = TTSProvider({"url": url, "method": "POST", "stream": True, "params": {"input": "{prompt_text}"}}, True)
+            tts.conn = SimpleNamespace(sample_rate=48000, channels=channels)
+            heard = b"".join(tts.speech_pcm("Chào mày."))
+            assert len(heard) / (48000 * 2 * channels) == 1.3, channels
+    finally:
+        server.shutdown()
 
 
 class _Conn:

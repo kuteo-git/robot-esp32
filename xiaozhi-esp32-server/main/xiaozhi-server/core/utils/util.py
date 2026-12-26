@@ -345,11 +345,11 @@ def audio_bytes_to_data_stream(
         pcm_to_data_stream(raw_data, is_opus, callback, sample_rate, opus_encoder, ch)
 
 
-def wav_stream_to_pcm(chunks, sample_rate):
-    """16-bit mono samples at sample_rate from a WAV arriving in chunks, its header naming no
-    length (a stream) or the real one. Resampled with the same audioop.ratecv pydub uses for a
-    whole file, its state carried from chunk to chunk, so the samples are the ones a whole
-    file gives."""
+def wav_stream_to_pcm(chunks, sample_rate, channels):
+    """16-bit samples at sample_rate, in 1 or 2 channels, from a mono WAV arriving in chunks,
+    its header naming no length (a stream) or the real one. Resampled with the same
+    audioop.ratecv pydub uses for a whole file, its state carried from chunk to chunk, so the
+    samples are the ones a whole file gives."""
     head = b""
     rate = None
     state = None
@@ -369,6 +369,8 @@ def wav_stream_to_pcm(chunks, sample_rate):
             continue
         if rate != sample_rate:
             data, state = audioop.ratecv(data, 2, 1, rate, sample_rate, state)
+        if channels == 2:
+            data = audioop.tostereo(data, 2, 1, 1)
         if data:
             yield data
 
